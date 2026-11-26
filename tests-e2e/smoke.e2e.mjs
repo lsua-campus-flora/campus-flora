@@ -33,7 +33,8 @@ const step = async (name, fn) => {
 };
 
 try {
-  await page.goto(`http://localhost:${PORT}/web/index.html#record`);
+  await page.goto(`http://localhost:${PORT}/`);
+  await page.waitForSelector('[data-kind]');
 
   await step('opening screen offers exactly Tree and Other plant', async () => {
     assert.equal(await page.locator('[data-kind]').count(), 2);
@@ -43,7 +44,8 @@ try {
     await page.click('[data-kind="tree"]');
     await page.waitForFunction(() => { const v = document.querySelector('.viewfinder'); return v && v.videoWidth > 0; }, null, { timeout: 15000 });
     for (const t of ['dbh', 'height', 'crown', 'location']) assert.equal(await page.locator(`[data-tool="${t}"]`).count(), 1, t);
-    await page.waitForFunction(() => /±6 m/.test(document.querySelector('.chip.gps').textContent));
+    await page.waitForFunction(() => /You ±6 m/.test(document.querySelector('.chip.gps').textContent));
+    assert.match(await page.textContent('[data-test="pin-chip"]'), /Plant pin: at you/);
     await page.screenshot({ path: 'tests-e2e/camera-tree.png' });
   });
 
@@ -69,6 +71,8 @@ try {
   await step('save asks the recognition question, then registers a provisional tree', async () => {
     await page.click('[data-test="save"]');
     await page.waitForSelector('.sheet [data-code="LSUA-T-000001"]');
+    assert.match(await page.textContent('[data-test="gps-warning"]'), /can't tell these apart/);
+    assert.equal(await page.locator('.sheet .your-photo img').count(), 1, 'own photo shown for comparison');
     assert.equal(await page.locator('[data-code="LSUA-T-000009"]').count(), 0, 'hidden tree shown');
     await page.screenshot({ path: 'tests-e2e/recognition.png' });
     await page.click('[data-test="different-tree"]');
@@ -119,6 +123,34 @@ try {
     assert.match(txt, /Plant sighting saved/);
     assert.doesNotMatch(txt, /LSUA-T-/);
     assert.match(await page.textContent('[data-test="ai-result"]'), /AI suggestion/);
+  });
+
+  await step('candidate photo appears once a tree has one; nickname and badges show', async () => {
+    await page.selectOption('#dev-user', 'u-student-2');
+    await page.click('.tab[data-route="record"]');
+    await page.click('[data-kind="tree"]');
+    await page.waitForFunction(() => { const v = document.querySelector('.viewfinder'); return v && v.videoWidth > 0; }, null, { timeout: 15000 });
+    await page.click('.shutter');
+    await page.waitForFunction(() => document.querySelectorAll('.thumbs.strip img').length === 1);
+    await page.click('[data-test="save"]');
+    await page.waitForSelector('.sheet .candidate');
+    const withPhoto = await page.locator('.sheet img.cand-photo').count();
+    assert.ok(withPhoto >= 1, 'the tree registered earlier should show its photo');
+    await page.click('.sheet [aria-label="Close"]');
+    await page.click('[aria-label="Close camera"]');
+    await page.selectOption('#dev-user', 'u-student-1');
+    await page.click('.tab[data-route="ranks"]');
+    assert.match(await page.textContent('[data-test="my-progress"]'), /10 XP · 1 badge/);
+    await page.fill('[data-test="my-progress"] input', 'LiveOakLover');
+    await page.click('text=Save nickname');
+    await page.waitForFunction(() => /LiveOakLover\s*10/.test(document.querySelector('table.lb').textContent));
+  });
+
+  await step('phone check screen opens and tests the camera', async () => {
+    await page.click('.tab[data-route="record"]');
+    await page.click('[data-test="phone-check"]');
+    await page.click('text=Test camera');
+    await page.waitForFunction(() => /OK \d+×\d+/.test(document.querySelector('[data-k="Camera"]').textContent));
   });
 
   await step('map renders trees and no hidden tree', async () => {

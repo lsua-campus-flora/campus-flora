@@ -36,7 +36,14 @@ const defaultIds = () => {
   return `00000000-0000-4000-a000-${hex}`;
 };
 
-export function createMockApi({ seedTrees, vocab, boundary, users, now = () => new Date(), newId = defaultIds, validate = null }) {
+export const BADGES = Object.freeze([
+  { code: 'first_tree', name: 'First tree', rule: (s) => s.new_individual >= 1 },
+  { code: 'tree_tracker', name: 'Tree tracker (3 verified trees)', rule: (s) => s.new_individual >= 3 },
+  { code: 'species_scout', name: 'Species scout', rule: (s) => s.new_species >= 1 }
+]);
+const HANDLE_RE = /^[A-Za-z0-9_-]{3,24}$/;
+
+export function createMockApi({ seedTrees, vocab, boundary, users, now = () => new Date(), newId = defaultIds, validate = null, photoUrlFor = () => null, season = '2027SP' }) {
   // ---- science store (authoritative) ----
   const science = {
     trees: new Map(seedTrees.map((t) => [t.tree_code, structuredClone(t)])),
@@ -50,7 +57,7 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
     verifiedTaxa: new Set(seedTrees.filter((t) => t.lifecycle_status === 'active' && t.accepted_name).map((t) => t.accepted_name))
   };
   // ---- game store (reads science, never writes it) ----
-  const game = { ledger: [] };
+  const game = { ledger: [], badges: [], profiles: new Map(users.map((u) => [u.id, { handle: u.handle, leaderboard_visibility: u.leaderboard_visibility ?? 'campus' }])) };
   let aiUsedToday = 0;
   let nextTreeNumber = Math.max(...seedTrees.map((t) => Number(t.tree_code.slice(-6)))) + 1;
 
@@ -81,6 +88,7 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
     science.reviewTasks.set(id, { id, task_type, target_id, reason, submitter_id, status: 'open' });
     return id;
   };
+  const pickTreePhoto = (photos) => (photos.find((p) => p.organ === 'whole_tree') ?? photos[0])?.upload_id;
   const vocabHas = (vocabulary, code) => (vocab.vocabularies[vocabulary] || []).includes(code);
 
   function nearbyTrees(userId, req) {
@@ -100,7 +108,7 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
         accepted_name: r.tree.accepted_name ?? null,
         accepted_rank: r.tree.accepted_rank ?? null,
         common_name: r.tree.common_name ?? null,
-        thumbnail_url: null,
+        thumbnail_url: photoUrlFor(r.tree.photo_upload_id) ?? null,
         score_components: { distance: Math.round(r.distanceScore * 1000) / 1000 }
       }))
     };
@@ -145,6 +153,7 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
         }
         match_status = 'linked_by_student';
         tree_code = t.tree_code;
+        t.photo_upload_id ??= pickTreePhoto(req.photos);
       } else if (choice === 'different_tree') {
         match_status = 'provisional_new';
       } else {
@@ -184,7 +193,7 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
       tree_id: newId(), tree_code, position: obs.request.tree_position,
       position_uncertainty_m: obs.request.observer_accuracy_m, visibility: 'public', lifecycle_status: 'provisional',
       growth_form: req.growth_form, establishment_origin: 'unknown', accepted_name: null, accepted_rank: null, common_name: null,
-      first_observation_id: obs.id
+      first_observation_id: obs.id, photo_upload_id: pickTreePhoto(obs.request.photos)
     };
     science.trees.set(tree_code, tree);
     obs.tree_code = tree_code;
@@ -222,9 +231,24 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
   function award(handleOwnerId, amount, reason, sourceId) {
     // Ledger is append-only; one award per (user, reason, source).
     if (game.ledger.some((e) => e.user_id === handleOwnerId && e.reason === reason && e.source_id === sourceId)) return null;
-    const entry = { user_id: handleOwnerId, amount, reason, source_id: sourceId, rule_version: XP_RULE_VERSION, season: '2027SP' };
+    const entry = { user_id: handleOwnerId, amount, reason, source_id: sourceId, rule_version: XP_RULE_VERSION, season, at: ts() };
     game.ledger.push(entry);
-    return { handle: userById.get(handleOwnerId).handle, amount, reason, rule_version: XP_RULE_VERSION };
+    evaluateBadges(handleOwnerId);
+    return { handle: game.profiles.get(handleOwnerId).handle, amount, reason, rule_version: XP_RULE_VERSION };
+  }
+
+  function evaluateBadges(uid) {
+    const counts = { new_individual: 0, new_species: 0 };
+    for (const e of game.ledger) if (e.user_id === uid && e.season === season && counts[e.reason] != null) counts[e.reason] += Math.sign(e.amount);
+    for (const b of BADGES) {
+      if (b.rule(counts) && !game.badges.some((x) => x.user_id === uid && x.code === b.code)) game.badges.push({ user_id: uid, code: b.code, name: b.name, awarded_at: ts() });
+    }
+  }
+
+  // Ledger reversal: never edits or deletes an entry; appends a negative one.
+  function reverse(entry, why) {
+    if (game.ledger.some((e) => e.reverses === entry)) return;
+    game.ledger.push({ ...entry, amount: -entry.amount, reason: 'reversal', reverses: entry, note: why, at: ts() });
   }
 
   function reviewAction(userId, req) {
@@ -251,6 +275,10 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
         if (!disc || disc.status !== 'pending') throw new ApiError('conflict', 'No pending discovery for that tree');
         const tree = science.trees.get(disc.tree_code);
         if (tree.lifecycle_status !== 'active') throw new ApiError('conflict', 'Tree must be confirmed before its discovery is verified');
+        if ([...science.discoveries.values()].some((d) => d !== disc && d.tree_code === disc.tree_code && d.status === 'verified')) {
+          throw new ApiError('conflict', 'This tree already has a verified discovery');
+        }
+        if (disc.claimant_id === reviewer.id) throw new ApiError('forbidden', 'Reviewers cannot verify their own discoveries');
         disc.status = 'verified';
         const p = award(disc.claimant_id, XP.new_individual, 'new_individual', disc.id);
         if (p) points.push(p);
@@ -263,6 +291,18 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
         if (!survivor || !retired || survivor === retired) throw new ApiError('invalid_input', 'Two different existing trees required');
         retired.lifecycle_status = 'merged';
         retired.merged_into = survivor.tree_code;
+        // Two claims on what is now one tree: the earliest server receipt wins (D-22);
+        // later claims are superseded and any XP they earned is reversed.
+        const claims = [...science.discoveries.values()]
+          .filter((d) => d.discovery_type === 'new_individual' && (d.tree_code === survivor.tree_code || d.tree_code === retired.tree_code) && d.status !== 'rejected')
+          .sort((a, b) => a.server_received_at.localeCompare(b.server_received_at));
+        for (const d of claims.slice(1)) {
+          if (d.status === 'verified') {
+            const e = game.ledger.find((x) => x.source_id === d.id && x.reason === 'new_individual');
+            if (e) reverse(e, `duplicate of ${survivor.tree_code}`);
+          }
+          d.status = 'superseded';
+        }
         Object.assign(res, { tree_code: survivor.tree_code, lifecycle_status: survivor.lifecycle_status });
         break;
       }
@@ -306,12 +346,44 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
     const totals = new Map();
     for (const e of game.ledger.filter((x) => x.season === req.season_code)) totals.set(e.user_id, (totals.get(e.user_id) ?? 0) + e.amount);
     const entries = [...totals.entries()]
-      .filter(([uid]) => userById.get(uid).leaderboard_visibility !== 'hidden')
+      .filter(([uid]) => game.profiles.get(uid).leaderboard_visibility !== 'hidden')
       .sort((a, b) => b[1] - a[1])
       .slice(0, req.limit ?? 25)
-      .map(([uid, points], i) => ({ rank: i + 1, handle: userById.get(uid).handle, points }));
+      .filter(([, points]) => points > 0)
+      .map(([uid, points], i) => ({ rank: i + 1, handle: game.profiles.get(uid).handle, points }));
     const res = { season_code: req.season_code, generated_at: ts(), rule_version: XP_RULE_VERSION, entries };
     check('leaderboard', 'response', res);
+    return res;
+  }
+
+  // Students choose their public nickname; real names and emails never reach the game schema.
+  function setPlayerProfile(userId, req) {
+    const user = requireUser(userId);
+    check('set_player_profile', 'request', req);
+    if (!HANDLE_RE.test(req.handle)) throw new ApiError('invalid_input', 'Nickname: 3–24 letters, digits, _ or -', 'handle');
+    const taken = [...game.profiles.entries()].some(([uid, p]) => uid !== user.id && p.handle.toLowerCase() === req.handle.toLowerCase());
+    if (taken) throw new ApiError('conflict', 'That nickname is taken', 'handle');
+    const p = game.profiles.get(user.id);
+    p.handle = req.handle;
+    if (req.leaderboard_visibility) p.leaderboard_visibility = req.leaderboard_visibility;
+    audit('update', `player_profile/${user.id}`, user.id, { handle: p.handle });
+    const res = { handle: p.handle, leaderboard_visibility: p.leaderboard_visibility };
+    check('set_player_profile', 'response', res);
+    return res;
+  }
+
+  function myProgress(userId) {
+    const user = requireUser(userId);
+    const mine = game.ledger.filter((e) => e.user_id === user.id && e.season === season);
+    const res = {
+      handle: game.profiles.get(user.id).handle,
+      role: user.role,
+      season_code: season,
+      points: mine.reduce((s, e) => s + e.amount, 0),
+      badges: game.badges.filter((b) => b.user_id === user.id).map(({ code, name, awarded_at }) => ({ code, name, awarded_at })),
+      pending_claims: [...science.discoveries.values()].filter((d) => d.claimant_id === user.id && d.status === 'pending').length
+    };
+    check('my_progress', 'response', res);
     return res;
   }
 
@@ -331,7 +403,7 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
   }
 
   return {
-    nearbyTrees, submitObservation, createTreeCandidate, requestIdentification, reviewAction, leaderboard, exportOccurrencesCsv,
+    nearbyTrees, submitObservation, createTreeCandidate, requestIdentification, reviewAction, leaderboard, setPlayerProfile, myProgress, exportOccurrencesCsv,
     // read-only views for tests
     _science: science, _game: game
   };

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-flora.dev/contracts/v1/my_progress.schema.json",
+  "title": "my_progress — the signed-in player's own season summary",
+  "description": "Points are the sum of the append-only ledger (official XP comes only from verified records; reversals are negative entries). Pending claims are shown so students know a reviewer still has to act.",
+  "$defs": {
+    "request": { "type": "object", "additionalProperties": false, "properties": {} },
+    "response": {
+      "type": "object",
+      "required": ["handle", "role", "season_code", "points", "badges", "pending_claims"],
+      "additionalProperties": false,
+      "properties": {
+        "handle": { "type": "string", "pattern": "^[A-Za-z0-9_-]{3,24}$" },
+        "role": { "enum": ["student", "reviewer", "admin", "viewer"] },
+        "season_code": { "type": "string", "pattern": "^[0-9]{4}(SP|SU|FA)$" },
+        "points": { "type": "integer" },
+        "pending_claims": { "type": "integer", "minimum": 0 },
+        "badges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "name", "awarded_at"],
+            "additionalProperties": false,
+            "properties": {
+              "code": { "type": "string", "pattern": "^[a-z_]{3,40}$" },
+              "name": { "type": "string", "maxLength": 80 },
+              "awarded_at": { "$ref": "common.schema.json#/$defs/timestamp" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

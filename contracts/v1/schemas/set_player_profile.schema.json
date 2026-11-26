@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-flora.dev/contracts/v1/set_player_profile.schema.json",
+  "title": "set_player_profile — student-chosen public nickname and leaderboard visibility",
+  "description": "The nickname is the only identity the game schema exposes. Names and emails live only in science.app_user (private) and are never accepted or returned here. Uniqueness is case-insensitive.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["handle"],
+      "additionalProperties": false,
+      "properties": {
+        "handle": { "type": "string", "pattern": "^[A-Za-z0-9_-]{3,24}$" },
+        "leaderboard_visibility": { "enum": ["hidden", "course", "campus"] }
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": ["handle", "leaderboard_visibility"],
+      "additionalProperties": false,
+      "properties": {
+        "handle": { "type": "string", "pattern": "^[A-Za-z0-9_-]{3,24}$" },
+        "leaderboard_visibility": { "enum": ["hidden", "course", "campus"] }
+      }
+    }
+  }
+}

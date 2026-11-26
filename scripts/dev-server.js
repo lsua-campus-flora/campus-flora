@@ -7,11 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.PORT || 5173);
-const allowed = ['web', 'src', 'fixtures'];
+const allowed = ['web', 'src', 'fixtures', 'index.html'];
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.geojson': 'application/geo+json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const csp = [
   "default-src 'self'",
   "img-src 'self' data: blob: https://tile.openstreetmap.org",
+  "media-src 'self' blob:",
   "script-src 'self'",
   "style-src 'self'",
   "connect-src 'self'",
@@ -24,7 +25,7 @@ createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://x');
     let rel = normalize(decodeURIComponent(url.pathname)).replace(/^[/\\]+/, '');
-    if (rel === '' ) rel = 'web/index.html';
+    if (rel === '') rel = 'index.html';
     if (!allowed.some((a) => rel === a || rel.startsWith(`${a}/`)) || rel.includes('..')) { res.writeHead(404).end(); return; }
     let file = join(root, rel);
     if ((await stat(file)).isDirectory()) file = join(file, 'index.html');

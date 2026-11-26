@@ -156,3 +156,48 @@ test('occurrence export is Darwin Core-style and neutralises formula injection',
   assert.ok(row.includes('HumanObservation'));
   assert.ok(row.includes(`"'=HYPERLINK(""http://x"")"`), row);
 });
+
+test('students choose a unique nickname; the leaderboard shows only nicknames', () => {
+  const api = freshApi();
+  assert.equal(api.setPlayerProfile(S1, { handle: 'LiveOakLover' }).handle, 'LiveOakLover');
+  assert.throws(() => api.setPlayerProfile(S2, { handle: 'liveoaklover' }), /taken/);
+  assert.throws(() => api.setPlayerProfile(S2, { handle: 'a b' }));
+});
+
+test('a reviewer cannot verify their own discovery', () => {
+  const api = freshApi();
+  const sub = api.submitObservation(REV, req('submit_observation.new_tree.json'));
+  const cand = api.createTreeCandidate(REV, { observation_id: sub.observation_id, growth_form: 'single_stem' });
+  // A second reviewer is not configured, so the reviewer's own match task is refused as well.
+  assert.throws(() => api.reviewAction(REV, { action: 'confirm_new_tree', review_task_id: cand.review_task_id, rationale: 'mine' }), /own submissions/);
+});
+
+test('duplicate claims on one tree: earliest wins, later XP is reversed, badges and progress follow the ledger', () => {
+  let clock = Date.parse('2027-01-20T15:00:00Z');
+  const api = freshApi({ now: () => new Date((clock += 60000)) });
+  const claim = (user, suffix) => {
+    const r = req('submit_observation.new_tree.json');
+    r.client_submission_id = `33333333-3333-4333-a333-33333333333${suffix}`;
+    r.photos = r.photos.map((p, i) => ({ ...p, sha256: `${suffix}${i}`.padEnd(64, 'a') }));
+    const sub = api.submitObservation(user, r);
+    const cand = api.createTreeCandidate(user, { observation_id: sub.observation_id, growth_form: 'single_stem' });
+    api.reviewAction(REV, { action: 'confirm_new_tree', review_task_id: cand.review_task_id, rationale: 'looks new' });
+    const disc = [...api._science.reviewTasks.values()].find((t) => t.task_type === 'discovery' && t.status === 'open');
+    api.reviewAction(REV, { action: 'verify_discovery', review_task_id: disc.id, rationale: 'first record' });
+    return cand.tree_code;
+  };
+  const first = claim(S1, '1');
+  const second = claim(S2, '2'); // the same tree, registered again by mistake
+  assert.equal(api.myProgress(S2).points, 10);
+  // Reviewer merges the duplicate into the first record.
+  // A duplicate flag (raised by a reviewer or the nightly proximity check) opens the merge task.
+  const flagId = '44444444-4444-4444-a444-444444444444';
+  api._science.reviewTasks.set(flagId, { id: flagId, task_type: 'flag', target_id: second, reason: 'possible duplicate', submitter_id: null, status: 'open' });
+  api.reviewAction(REV, { action: 'merge_trees', review_task_id: flagId, rationale: 'same trunk', survivor_tree_code: first, retired_tree_code: second });
+  assert.equal(api.myProgress(S1).points, 10);
+  assert.equal(api.myProgress(S2).points, 0, 'later claim reversed');
+  assert.ok(api._game.ledger.some((e) => e.reason === 'reversal' && e.amount === -10));
+  assert.deepEqual(api.myProgress(S1).badges.map((b) => b.code), ['first_tree']);
+  const lb = api.leaderboard(S1, { season_code: '2027SP', scope: 'campus' });
+  assert.deepEqual(lb.entries.map((e) => e.handle), ['mossy_owl']);
+});

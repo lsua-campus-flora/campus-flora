@@ -4,10 +4,12 @@
 // never innerHTML (lesson from Moss Hunt S-1).
 
 import { createMockApi, mockPlantNetAdapter, ApiError } from '../../src/api/mock.js';
+import { createDevAuth } from '../../src/auth/adapter.js';
 import { dbhFromCircumference, clinometerHeight, pitchFromBeta, rangeFlags, BREAST_HEIGHT_M } from '../../src/lib/measure.js';
 
 const APP_VERSION = '0.1.0-dev';
-const VOCAB_URL = '../../fixtures/synthetic/vocab-v1-draft.json';
+const FIXTURES = '../fixtures/synthetic/'; // relative to web/index.html, works locally and on Pages
+const VOCAB_URL = `${FIXTURES}vocab-v1-draft.json`;
 const SYNTHETIC_FIX = { position: { lat: 31.24, lon: -92.44995 }, accuracy_m: 6 }; // beside the synthetic oak cluster
 
 // ---------- tiny DOM helpers (textContent only) ----------
@@ -40,7 +42,9 @@ function seg(options, current, onPick, labelFn = (o) => o.replace(/_/g, ' ')) {
   return h('div', { class: 'seg', role: 'group' }, options.map((o) =>
     h('button', { type: 'button', 'aria-pressed': String(o === current), onclick: () => onPick(o) }, labelFn(o))));
 }
-const userId = () => document.getElementById('dev-user').value;
+let auth, session;
+const photoUrls = new Map(); // upload_id -> local object URL (staging has no photo storage yet)
+const userId = () => session?.app_user_id;
 function call(fn) {
   try { return fn(); } catch (e) {
     if (e instanceof ApiError) { toast(e.message); return null; } // expected refusal, shown to the user
@@ -54,26 +58,28 @@ function call(fn) {
 let api, vocab;
 async function boot() {
   const [seedTrees, v, boundary] = await Promise.all([
-    fetch('../../fixtures/synthetic/trees.seed.json').then((r) => r.json()),
+    fetch(`${FIXTURES}trees.seed.json`).then((r) => r.json()),
     fetch(VOCAB_URL).then((r) => r.json()),
-    fetch('../../fixtures/synthetic/dev-boundary.geojson').then((r) => r.json())
+    fetch(`${FIXTURES}dev-boundary.geojson`).then((r) => r.json())
   ]);
   vocab = v;
-  api = createMockApi({
-    seedTrees, vocab, boundary,
-    users: [
-      { id: 'u-student-1', role: 'student', handle: 'mossy_owl', leaderboard_visibility: 'campus' },
-      { id: 'u-student-2', role: 'student', handle: 'cypress-kid', leaderboard_visibility: 'campus' },
-      { id: 'u-reviewer', role: 'reviewer', handle: 'reviewer_1', leaderboard_visibility: 'hidden' }
-    ],
-    newId: uuid
-  });
+  const users = [
+    { id: 'u-student-1', role: 'student', handle: 'mossy_owl', leaderboard_visibility: 'campus' },
+    { id: 'u-student-2', role: 'student', handle: 'cypress-kid', leaderboard_visibility: 'campus' },
+    { id: 'u-reviewer', role: 'reviewer', handle: 'reviewer_1', leaderboard_visibility: 'hidden' }
+  ];
+  api = createMockApi({ seedTrees, vocab, boundary, users, newId: uuid, photoUrlFor: (id) => photoUrls.get(id) ?? null });
+  // Synthetic sign-in only. A real LSUA sign-in replaces this adapter, nothing else.
+  auth = createDevAuth({ users });
+  const sel = document.getElementById('dev-user');
+  session = await auth.signIn(sel.value);
+  sel.addEventListener('change', async () => { session = await auth.signIn(sel.value); go(location.hash.slice(1) || 'record'); });
   window.__campusFlora = { api }; // dev/test hook only
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => go(b.dataset.route)));
   go(location.hash.slice(1) || 'record');
 }
 
-const routes = { map: showMap, record: startRecord, review: showReview, ranks: showRanks };
+const routes = { map: showMap, record: startRecord, review: showReview, ranks: showRanks, check: showPhoneCheck };
 function go(route) {
   if (!routes[route]) route = 'record';
   stopCamera();
@@ -124,7 +130,8 @@ function startRecord() {
         h('span', { class: 'big' }, 'Tree'), h('span', {}, 'Photos, ID, trunk, height, crown')),
       h('button', { type: 'button', class: 'start-btn plant', 'data-kind': 'plant_occurrence', onclick: () => openCamera('plant_occurrence') },
         h('span', { class: 'big' }, 'Other plant'), h('span', {}, 'Photos and identification')),
-      h('p', { class: 'muted' }, 'Any tree can be recorded, saplings included. Shrubs, herbs, grasses, vines and ferns are "Other plant".')));
+      h('p', { class: 'muted' }, 'Any tree can be recorded, saplings included. Shrubs, herbs, grasses, vines and ferns are "Other plant".'),
+      h('button', { type: 'button', class: 'link', 'data-test': 'phone-check', onclick: () => go('check') }, 'Phone check: camera, GPS and tilt sensor')));
 }
 
 // ----- location (runs in the background while the camera is open) -----
@@ -156,7 +163,8 @@ async function openCamera(kind) {
     h('button', { type: 'button', onclick: pickFile }, 'Choose a photo'));
   ui = {
     video, reticle, noCam,
-    gps: h('button', { type: 'button', class: 'chip gps', onclick: openLocationSheet }, h('span', { class: 'dot' }), h('span', { text: 'Locating…' })),
+    gps: h('button', { type: 'button', class: 'chip gps', onclick: openLocationSheet, 'aria-label': 'Your GPS position' }, h('span', { class: 'dot' }), h('span', { text: 'You: locating…' })),
+    pin: h('button', { type: 'button', class: 'chip pin', onclick: openLocationSheet, 'data-test': 'pin-chip' }, 'Plant pin: —'),
     count: h('span', { class: 'chip', text: '0 photos' }),
     organs: h('div', { class: 'organs' }),
     thumbs: h('div', { class: 'thumbs strip' }),
@@ -175,7 +183,7 @@ async function openCamera(kind) {
     h('div', { class: 'stage' }, video, reticle, noCam,
       h('div', { class: 'top-row' },
         h('button', { type: 'button', class: 'chip', onclick: startRecord, 'aria-label': 'Close camera' }, '✕'),
-        h('span', { class: 'chip kind' }, kind === 'tree' ? 'Tree' : 'Other plant'), ui.gps, ui.count),
+        h('span', { class: 'chip kind' }, kind === 'tree' ? 'Tree' : 'Other plant'), ui.gps, ui.pin, ui.count),
       ui.measures),
     ui.organs, ui.tools,
     h('div', { class: 'bottom-row' }, ui.thumbs, ui.shutter, ui.save),
@@ -204,7 +212,9 @@ function updateChips() {
   if (!ui.gps) return;
   const f = draft.fix;
   ui.gps.className = `chip gps ${f ? gpsQuality(f.accuracy_m) : ''}`;
-  ui.gps.lastChild.textContent = f ? `±${Math.round(f.accuracy_m)} m${f.source === 'synthetic' ? ' (test)' : ''}${draft.treePosMethod === 'map_adjusted' ? ' · pin set' : ''}` : 'Locating…';
+  ui.gps.lastChild.textContent = f ? `You ±${Math.round(f.accuracy_m)} m${f.source === 'synthetic' ? ' (test)' : ''}` : 'You: locating…';
+  ui.pin.textContent = !f ? 'Plant pin: —' : draft.treePosMethod === 'map_adjusted' ? 'Plant pin: placed ✓' : 'Plant pin: at you (tap to place)';
+  ui.pin.classList.toggle('placed', draft.treePosMethod === 'map_adjusted');
   ui.count.textContent = `${draft.photos.length} photo${draft.photos.length === 1 ? '' : 's'}`;
   ui.thumbs.replaceChildren(...draft.photos.slice(-4).map((p) => h('img', { src: p.url, alt: label(p.organ) })));
   ui.measures.replaceChildren(...draft.measurements.map((m) => h('div', { class: `mchip ${m.method === 'phone_clinometer_tangent' ? 'experimental' : 'standard'}` },
@@ -213,7 +223,10 @@ function updateChips() {
 
 // ----- photos -----
 async function addPhotoBlob(blob, mime) {
-  draft.photos.push({ upload_id: uuid(), organ: draft.organ, sha256: await sha256Hex(blob), mime_type: mime, url: URL.createObjectURL(blob), blob });
+  const upload_id = uuid();
+  const url = URL.createObjectURL(blob);
+  photoUrls.set(upload_id, url);
+  draft.photos.push({ upload_id, organ: draft.organ, sha256: await sha256Hex(blob), mime_type: mime, url, blob });
   updateChips();
 }
 async function takePhoto() {
@@ -305,13 +318,17 @@ function openCrownSheet() {
 function openLocationSheet() {
   if (!draft.fix) return toast('Waiting for a position');
   const mapEl = h('div', { id: 'pinmap' });
-  openSheet('Move the pin onto the plant', mapEl, h('p', { class: 'muted' }, 'Your own position is stored but never shown on any map.'),
+  openSheet('Place the plant pin', mapEl,
+    h('ul', { class: 'legend' },
+      h('li', {}, h('span', { class: 'sw you' }), `Blue circle: where your phone thinks YOU are (±${Math.round(draft.fix.accuracy_m)} m). Stored for science, never shown on public maps.`),
+      h('li', {}, h('span', { class: 'sw pin' }), 'Pin: the PLANT. Drag it onto the trunk using the map and buildings around you. This is the position the inventory uses.')),
     h('button', { type: 'button', class: 'primary', onclick: closeSheet }, 'Done'));
   if (!window.L) return;
   const p = draft.treePos;
   const map = L.map(mapEl).setView([p.lat, p.lon], 19);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, attribution: '© OpenStreetMap contributors' }).addTo(map);
-  L.circle([draft.fix.position.lat, draft.fix.position.lon], { radius: draft.fix.accuracy_m, weight: 1 }).addTo(map);
+  L.circle([draft.fix.position.lat, draft.fix.position.lon], { radius: draft.fix.accuracy_m, weight: 1, color: '#1a5fd0', fillOpacity: 0.12 }).addTo(map);
+  L.circleMarker([draft.fix.position.lat, draft.fix.position.lon], { radius: 5, color: '#1a5fd0', fillOpacity: 1 }).addTo(map);
   const marker = L.marker([p.lat, p.lon], { draggable: true }).addTo(map);
   marker.on('dragend', () => { const q = marker.getLatLng(); draft.treePos = { lat: +q.lat.toFixed(7), lon: +q.lng.toFixed(7) }; draft.treePosMethod = 'map_adjusted'; updateChips(); });
 }
@@ -342,14 +359,15 @@ async function toggleClinometer() {
   draw();
   openSheet('Height',
     h('div', { class: 'badge estimate' }, 'Experimental estimate: phone tilt is not yet calibrated or field-validated'),
+    screen.orientation && screen.orientation.angle % 180 !== 0 ? h('div', { class: 'gps-warning' }, 'Turn the phone upright (portrait). Tilt readings assume portrait.') : null,
     h('p', { class: 'muted' }, 'Aim the crosshair at the trunk base, tap Base; at the highest point, tap Top.'),
     h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => grab('base') }, 'Base'), h('button', { type: 'button', onclick: () => grab('top') }, 'Top')), angles,
     h('label', { class: 'field' }, 'Horizontal distance to trunk (m)', baseline), mSeg,
     h('button', { type: 'button', class: 'primary', onclick: () => {
       const r = call(() => clinometerHeight({ angleTopDeg: c.top, angleBaseDeg: c.base, baselineM: Number(baseline.value), baselineMethod: method.v, angleSigmaDeg: 2, baselineSigmaM: method.v === 'paced' ? 0.5 : 0.1 }));
       if (!r) return;
-      draft.measurements.push({ variable: 'total_height', value: r.value, unit_of_measure: 'm', method: r.method, raw_inputs: { ...r.raw_inputs, angle_sigma_note: 'uncalibrated default' } });
-      toast(`Height ≈ ${r.value} m ± ${r.uncertainty} m (experimental)`);
+      draft.measurements.push({ variable: 'total_height', value: r.value, unit_of_measure: 'm', method: r.method, raw_inputs: { ...r.raw_inputs, angle_sigma_source: 'assumed_default_not_calibrated', calibration_id: null } });
+      toast(`Height ≈ ${r.value} m (experimental; ±${r.uncertainty} m assumes 2° sensor error, not calibrated)`);
       closeSheet(); updateChips();
     } }, 'Save estimate'),
     h('h3', {}, 'Or enter a height measured another way'),
@@ -378,11 +396,19 @@ function recognitionSheet() {
   if (!res) return;
   const shown = res.candidates.map((c) => c.tree_code);
   const choose = (choice, code) => { draft.match = { choice, candidates_shown: shown, ...(code ? { chosen_tree_code: code } : {}) }; submit(); };
+  const acc = Math.round(draft.fix.accuracy_m);
+  const spread = Math.round(res.search_radius_m);
+  const own = draft.photos.find((p) => p.organ === 'whole_tree') ?? draft.photos[0];
   openSheet(res.candidates.length ? 'Is it one of these registered trees?' : 'No registered tree here',
+    res.candidates.length ? h('div', { class: 'gps-warning', 'data-test': 'gps-warning' },
+      h('strong', {}, `GPS can't tell these apart.`),
+      ` Your phone is accurate to about ±${acc} m, so any tree within roughly ${spread} m could be the one in front of you. Match by photo, trunk shape, bark and neighbours, not by distance.`) : null,
+    own ? h('div', { class: 'row your-photo' }, h('img', { src: own.url, alt: 'Your photo' }), h('span', { class: 'muted' }, 'Your photo')) : null,
     ...res.candidates.map((c) => h('div', { class: 'candidate', 'data-code': c.tree_code },
-      h('div', {}, h('div', { class: 'code' }, c.tree_code),
+      c.thumbnail_url ? h('img', { class: 'cand-photo', src: c.thumbnail_url, alt: `Photo of ${c.tree_code}` }) : h('div', { class: 'cand-photo none' }, 'no photo yet'),
+      h('div', { class: 'cand-text' }, h('div', { class: 'code' }, c.tree_code),
         h('div', {}, c.common_name ?? c.accepted_name ?? 'Unidentified', c.lifecycle_status === 'provisional' ? ' · provisional' : ''),
-        h('div', { class: 'muted' }, `${c.distance_m} m away`)),
+        h('div', { class: 'muted' }, `about ${Math.round(c.distance_m)} m from your pin (±${Math.round(c.combined_uncertainty_m)} m)`)),
       h('button', { type: 'button', onclick: () => choose('already_registered', c.tree_code) }, 'This one'))),
     h('div', { class: 'row' },
       h('button', { type: 'button', class: 'primary', 'data-test': 'different-tree', onclick: () => choose('different_tree') }, res.candidates.length ? 'A different tree' : 'Register new tree'),
@@ -464,13 +490,81 @@ function showReview() {
 function showRanks() {
   const lb = call(() => api.leaderboard(userId(), { season_code: '2027SP', scope: 'campus' }));
   if (!lb) return;
+  const me = call(() => api.myProgress(userId()));
+  const nick = h('input', { type: 'text', value: me?.handle ?? '', 'aria-label': 'Nickname', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
   render(
+    me ? h('div', { class: 'card stack', 'data-test': 'my-progress' },
+      h('div', { class: 'row' }, h('strong', {}, me.handle), h('span', { class: 'muted' }, `${me.points} XP · ${me.badges.length} badge(s)${me.pending_claims ? ` · ${me.pending_claims} claim(s) waiting for review` : ''}`)),
+      me.badges.length ? h('div', { class: 'seg' }, me.badges.map((b) => h('span', { class: 'badge-pill' }, b.name))) : null,
+      h('label', { class: 'field' }, 'Public nickname (no real names)', nick),
+      h('button', { type: 'button', onclick: () => { const r = call(() => api.setPlayerProfile(userId(), { handle: nick.value.trim() })); if (r) { toast(`Nickname set: ${r.handle}`); showRanks(); } } }, 'Save nickname')) : null,
     h('h2', {}, 'Spring 2027 (synthetic)'),
-    h('p', { class: 'muted' }, 'Points come only from records a reviewer has verified.'),
+    h('p', { class: 'muted' }, 'Official XP comes only from records a reviewer has verified. Duplicate claims are reversed.'),
     lb.entries.length
       ? h('table', { class: 'lb' }, h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Player'), h('th', {}, 'XP'))),
         h('tbody', {}, lb.entries.map((e) => h('tr', {}, h('td', {}, e.rank), h('td', {}, e.handle), h('td', {}, e.points)))))
       : h('div', { class: 'card muted' }, 'No verified points yet.'));
+}
+
+// ---------- Phone check (real-hardware test of camera, GPS, tilt) ----------
+function showPhoneCheck() {
+  const report = { user_agent: navigator.userAgent, secure_context: window.isSecureContext, at: new Date().toISOString() };
+  const line = (k) => h('div', { 'data-k': k }, h('strong', {}, `${k}: `), h('span', { text: '—' }));
+  const rows = { camera: line('Camera'), gps: line('GPS'), tilt: line('Tilt sensor'), orientation: line('Screen') };
+  const set = (k, v) => { rows[k].lastChild.textContent = v; report[k] = v; };
+  const samples = [];
+  set('orientation', screen.orientation ? `${screen.orientation.type} (${screen.orientation.angle}°)` : 'unknown');
+  const onTilt = (e) => {
+    samples.push({ t: Math.round(performance.now()), beta: e.beta, gamma: e.gamma });
+    const p = pitchFromBeta(e.beta);
+    set('tilt', `beta ${e.beta?.toFixed(1)}°, gamma ${e.gamma?.toFixed(1)}°, pitch ${p == null ? '—' : p.toFixed(1) + '°'} · ${samples.length} readings`);
+  };
+  const testCamera = async () => {
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      const s0 = st.getVideoTracks()[0].getSettings();
+      set('camera', `OK ${s0.width}×${s0.height} ${s0.facingMode ?? ''}`.trim());
+      st.getTracks().forEach((t) => t.stop());
+    } catch (e) { set('camera', `FAILED: ${e.name}`); }
+  };
+  const testGps = () => {
+    if (!navigator.geolocation) return set('gps', 'no geolocation API');
+    set('gps', 'waiting…');
+    navigator.geolocation.getCurrentPosition(
+      (p) => set('gps', `±${Math.round(p.coords.accuracy)} m (lat/lon hidden here for privacy)`),
+      (e) => set('gps', `FAILED: ${e.message}`), { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
+  };
+  const testTilt = async () => {
+    try {
+      if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
+        const r = await DeviceOrientationEvent.requestPermission();
+        if (r !== 'granted') return set('tilt', `permission ${r}`);
+      }
+      window.addEventListener('deviceorientation', onTilt);
+      set('tilt', 'listening… tilt the phone');
+    } catch (e) { set('tilt', `FAILED: ${e.message}`); }
+  };
+  const copy = async () => {
+    window.removeEventListener('deviceorientation', onTilt);
+    report.tilt_samples = samples.slice(-200);
+    const text = JSON.stringify(report, null, 1);
+    try { await navigator.clipboard.writeText(text); toast('Report copied — paste it into our chat'); } catch { toast('Copy failed; take a screenshot instead'); }
+  };
+  render(
+    h('h2', {}, 'Phone check'),
+    h('p', { class: 'muted' }, 'Tests what this phone allows. Nothing is uploaded. Precise coordinates are not shown or copied.'),
+    h('div', { class: 'card stack' }, rows.camera, h('button', { type: 'button', onclick: testCamera }, 'Test camera'),
+      rows.gps, h('button', { type: 'button', onclick: testGps }, 'Test GPS'),
+      rows.tilt, h('button', { type: 'button', onclick: testTilt }, 'Test tilt sensor'), rows.orientation),
+    h('div', { class: 'card stack' },
+      h('strong', {}, 'Tilt reality check (2 minutes)'),
+      h('ol', {},
+        h('li', {}, 'Hold the phone upright against a door frame: pitch should read close to 0°.'),
+        h('li', {}, 'Lay its long edge along a stair rail or a book propped at a known angle and note the reading.'),
+        h('li', {}, 'Hold still for 5 seconds: watch how much the reading wanders.')),
+      h('p', { class: 'muted' }, 'This shows whether the sensor works and how noisy it is. It is not a calibration; that needs a reference instrument (G2).')),
+    h('button', { type: 'button', class: 'primary', onclick: copy }, 'Copy report for Claude'),
+    h('button', { type: 'button', onclick: () => { window.removeEventListener('deviceorientation', onTilt); go('record'); }, style: 'margin-top:8px' }, 'Back'));
 }
 
 // ---------- Map ----------

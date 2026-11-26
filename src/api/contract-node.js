@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const schemaDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'contracts', 'v1', 'schemas');
-export const FUNCTIONS = ['nearby_trees', 'submit_observation', 'create_tree_candidate', 'request_identification', 'review_action', 'leaderboard'];
+export const FUNCTIONS = ['nearby_trees', 'submit_observation', 'create_tree_candidate', 'request_identification', 'review_action', 'leaderboard', 'set_player_profile', 'my_progress'];
 
 export function loadContract() {
   const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false, allowUnionTypes: true });

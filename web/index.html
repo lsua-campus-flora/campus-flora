@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f4d2b">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; media-src 'self' blob:; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>LSUA Campus Flora (development)</title>
   <link rel="icon" href="data:,">
   <link rel="manifest" href="manifest.webmanifest">
@@ -11,12 +13,12 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <div class="dev-banner" role="note">Development build · synthetic data only · not approved for student use</div>
+  <div class="dev-banner" role="note" title="Development build with synthetic data only. Not approved for student use.">DEV · synthetic data · not for student use</div>
 
   <header class="topbar">
     <h1>Campus Flora</h1>
-    <label class="dev-user">Acting as
-      <select id="dev-user" aria-label="Development user">
+    <label class="dev-user">Test user
+      <select id="dev-user" aria-label="Synthetic test user">
         <option value="u-student-1">mossy_owl (student)</option>
         <option value="u-student-2">cypress-kid (student)</option>
         <option value="u-reviewer">reviewer_1 (reviewer)</option>
