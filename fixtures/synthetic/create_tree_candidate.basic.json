@@ -1,0 +1,20 @@
+{
+  "synthetic": true,
+  "description": "Provisional tree created from the new_tree observation.",
+  "request": {
+    "observation_id": "f491c560-ad41-4cf6-a549-5c5bf076158a",
+    "growth_form": "single_stem",
+    "establishment_origin_claim": "unknown"
+  },
+  "response": {
+    "tree_code": "LSUA-T-000011",
+    "lifecycle_status": "provisional",
+    "review_task_id": "24c95360-3a36-471e-a835-18a7c4f10878",
+    "discovery_claim": {
+      "discovery_event_id": "f156e03e-acea-4a6c-a21f-d5c7e6ad84c2",
+      "discovery_type": "new_individual",
+      "status": "pending",
+      "server_received_at": "2027-01-20T15:21:02Z"
+    }
+  }
+}

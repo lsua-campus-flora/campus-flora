@@ -1,0 +1,55 @@
+{
+  "synthetic": true,
+  "description": "A sapling recorded as a Tree (D-27 rev.: no size gate). Shorter than 1.37 m, so height only, no DBH.",
+  "request": {
+    "subject_kind": "tree",
+    "client_submission_id": "e9817fa0-999e-4c7d-a772-4c4b90bbc806",
+    "device_captured_at": "2027-01-22T14:30:00Z",
+    "observer_position": {
+      "lat": 31.2398196,
+      "lon": -92.4495799
+    },
+    "observer_accuracy_m": 6,
+    "position_source": "gps",
+    "tree_position": {
+      "lat": 31.2398196,
+      "lon": -92.4495799
+    },
+    "tree_position_method": "same_as_observer",
+    "match": {
+      "choice": "different_tree",
+      "candidates_shown": []
+    },
+    "photos": [
+      {
+        "upload_id": "338759cf-313a-4754-a592-9f048a0136ac",
+        "organ": "whole_tree",
+        "sha256": "e074886a184895eca637f22f2ddb4bccf7a047a7482d43a302c1320d86bcae90",
+        "mime_type": "image/jpeg"
+      },
+      {
+        "upload_id": "cd0b68b8-217c-476c-a30d-b12bf8f3c40d",
+        "organ": "leaf",
+        "sha256": "853134ebbe4020c044cc4a7fc08ea12c9d4bc05ae215c2e33b798be90d5efc6f",
+        "mime_type": "image/jpeg"
+      }
+    ],
+    "measurements": [
+      {
+        "variable": "total_height",
+        "value": 0.9,
+        "unit_of_measure": "m",
+        "method": "taped",
+        "raw_inputs": {
+          "reading": 0.9
+        }
+      }
+    ],
+    "vocab_version": "v1-draft",
+    "device": {
+      "model": "SyntheticPhone 1",
+      "os_version": "test-os 1.0",
+      "app_version": "0.1.0"
+    }
+  }
+}

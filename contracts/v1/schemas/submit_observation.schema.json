@@ -1,0 +1,508 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-flora.dev/contracts/v1/submit_observation.schema.json",
+  "title": "submit_observation — one field visit: a tree, or a non-tree plant occurrence",
+  "description": "Append-only. Review status, quality class and validation status are set only by the server or a reviewer; the request schema forbids them. Resubmitting the same client_submission_id returns the original result (idempotent). subject_kind decides the branch: 'tree' requires the recognition answer (match) and allows measurements; 'plant_occurrence' records one taxon at one place and time, carries no Tree ID, and forbids match and measurements (D-30).",
+  "$defs": {
+    "match": {
+      "type": "object",
+      "required": [
+        "choice",
+        "candidates_shown"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "choice": {
+          "enum": [
+            "already_registered",
+            "different_tree",
+            "not_sure"
+          ]
+        },
+        "chosen_tree_code": {
+          "$ref": "common.schema.json#/$defs/treeCode"
+        },
+        "candidates_shown": {
+          "type": "array",
+          "maxItems": 25,
+          "items": {
+            "$ref": "common.schema.json#/$defs/treeCode"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "choice": {
+            "const": "already_registered"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "chosen_tree_code"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "chosen_tree_code"
+          ]
+        }
+      }
+    },
+    "trait": {
+      "type": "object",
+      "required": [
+        "trait"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "trait": {
+          "$ref": "common.schema.json#/$defs/vocabCode"
+        },
+        "value_term": {
+          "$ref": "common.schema.json#/$defs/vocabCode"
+        },
+        "value_text": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "observer_confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "value_term"
+          ]
+        },
+        {
+          "required": [
+            "value_text"
+          ]
+        }
+      ]
+    },
+    "measurement": {
+      "type": "object",
+      "required": [
+        "variable",
+        "value",
+        "unit_of_measure",
+        "method",
+        "raw_inputs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "variable": {
+          "enum": [
+            "dbh",
+            "circumference",
+            "total_height",
+            "crown_diameter_1",
+            "crown_diameter_2",
+            "stem_count"
+          ]
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "unit_of_measure": {
+          "enum": [
+            "cm",
+            "m",
+            "count"
+          ]
+        },
+        "method": {
+          "enum": [
+            "diameter_tape",
+            "tape_circumference",
+            "phone_clinometer_tangent",
+            "instrument_clinometer",
+            "laser_hypsometer",
+            "paced",
+            "taped",
+            "map_adjusted"
+          ]
+        },
+        "measurement_height_m": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "stem_condition": {
+          "$ref": "common.schema.json#/$defs/vocabCode"
+        },
+        "stem_number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "crown_axis_bearing_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360
+        },
+        "raw_inputs": {
+          "type": "object",
+          "description": "Every reading needed to recompute the value; schema per method in docs/contract-v1.md."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "variable": {
+                "enum": [
+                  "dbh",
+                  "circumference"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "measurement_height_m",
+              "stem_condition"
+            ],
+            "properties": {
+              "unit_of_measure": {
+                "const": "cm"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "variable": {
+                "enum": [
+                  "total_height",
+                  "crown_diameter_1",
+                  "crown_diameter_2"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "unit_of_measure": {
+                "const": "m"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "variable": {
+                "const": "stem_count"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "unit_of_measure": {
+                "const": "count"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "subject_kind",
+        "client_submission_id",
+        "device_captured_at",
+        "observer_position",
+        "observer_accuracy_m",
+        "position_source",
+        "tree_position",
+        "tree_position_method",
+        "photos",
+        "vocab_version",
+        "device"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "subject_kind": {
+          "enum": [
+            "tree",
+            "plant_occurrence"
+          ]
+        },
+        "client_submission_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "device_captured_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "observer_position": {
+          "$ref": "common.schema.json#/$defs/point"
+        },
+        "observer_accuracy_m": {
+          "$ref": "common.schema.json#/$defs/accuracyM"
+        },
+        "position_source": {
+          "enum": [
+            "gps",
+            "network",
+            "manual"
+          ]
+        },
+        "tree_position": {
+          "$ref": "common.schema.json#/$defs/point"
+        },
+        "tree_position_method": {
+          "enum": [
+            "same_as_observer",
+            "offset_estimated",
+            "map_adjusted"
+          ]
+        },
+        "match": {
+          "$ref": "#/$defs/match"
+        },
+        "photos": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "common.schema.json#/$defs/photoRef"
+          }
+        },
+        "traits": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "$ref": "#/$defs/trait"
+          }
+        },
+        "measurements": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/measurement"
+          }
+        },
+        "vocab_version": {
+          "$ref": "common.schema.json#/$defs/vocabVersion"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "course_code": {
+          "type": "string",
+          "pattern": "^[A-Z]{3,4} [0-9]{4}$"
+        },
+        "device": {
+          "type": "object",
+          "required": [
+            "model",
+            "os_version",
+            "app_version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "os_version": {
+              "type": "string",
+              "maxLength": 50
+            },
+            "app_version": {
+              "type": "string",
+              "maxLength": 30
+            }
+          }
+        },
+        "establishment_origin_claim": {
+          "enum": [
+            "planted",
+            "spontaneous",
+            "unknown"
+          ]
+        },
+        "occurrence": {
+          "$ref": "#/$defs/occurrence"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "subject_kind": {
+                "const": "tree"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "match"
+            ],
+            "not": {
+              "required": [
+                "occurrence"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "subject_kind": {
+                "const": "plant_occurrence"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "occurrence",
+              "establishment_origin_claim"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "match"
+                  ]
+                },
+                {
+                  "required": [
+                    "measurements"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "response": {
+      "type": "object",
+      "required": [
+        "subject_kind",
+        "observation_id",
+        "server_received_at",
+        "match_status",
+        "tree_code",
+        "review_task_id",
+        "replayed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "subject_kind": {
+          "enum": [
+            "tree",
+            "plant_occurrence"
+          ]
+        },
+        "observation_id": {
+          "$ref": "common.schema.json#/$defs/uuid"
+        },
+        "server_received_at": {
+          "$ref": "common.schema.json#/$defs/timestamp"
+        },
+        "match_status": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/matchStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null for plant occurrences"
+        },
+        "tree_code": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/treeCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "review_task_id": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "replayed": {
+          "type": "boolean",
+          "description": "true when this client_submission_id was already stored; nothing new was written."
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "image_reuse",
+              "outside_boundary",
+              "range_check",
+              "low_accuracy"
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "subject_kind": {
+                "const": "plant_occurrence"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "match_status": {
+                "type": "null"
+              },
+              "tree_code": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "occurrence": {
+      "type": "object",
+      "required": [
+        "growth_habit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "growth_habit": {
+          "$ref": "common.schema.json#/$defs/vocabCode",
+          "description": "Vocabulary growth_habit, e.g. shrub, subshrub, herb_forb, graminoid, vine_liana, fern_ally, other_vascular."
+        },
+        "abundance_class": {
+          "enum": [
+            "single",
+            "few_2_10",
+            "many_over_10"
+          ]
+        }
+      }
+    }
+  }
+}

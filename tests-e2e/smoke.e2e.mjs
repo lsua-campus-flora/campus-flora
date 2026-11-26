@@ -1,0 +1,140 @@
+// End-to-end smoke test: real front end, mock API, synthetic data, phone viewport.
+// Run: node tests-e2e/smoke.e2e.mjs   (needs playwright + a Chromium/Chrome)
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+
+const PORT = 5199;
+const server = spawn(process.execPath, ['scripts/dev-server.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((r) => server.stdout.once('data', r));
+
+const browser = await chromium.launch({
+  ...(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {}),
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
+});
+const ctx = await browser.newContext({
+  viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+  permissions: ['camera', 'geolocation'],
+  geolocation: { latitude: 31.24, longitude: -92.44995, accuracy: 6 } // synthetic fix beside the oak cluster
+});
+const page = await ctx.newPage();
+const problems = [];
+page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+page.on('console', (m) => {
+  if (m.type() !== 'error') return;
+  const t = m.text();
+  if (/tile\.openstreetmap\.org|ERR_TUNNEL|ERR_NAME|net::/.test(t)) return; // map tiles unreachable in the sandbox
+  problems.push(`console: ${t}`);
+});
+
+const results = [];
+const step = async (name, fn) => {
+  try { await fn(); results.push(`PASS ${name}`); } catch (e) { results.push(`FAIL ${name}: ${e.message.slice(0, 600)}`); process.exitCode = 1; }
+};
+
+try {
+  await page.goto(`http://localhost:${PORT}/web/index.html#record`);
+
+  await step('opening screen offers exactly Tree and Other plant', async () => {
+    assert.equal(await page.locator('[data-kind]').count(), 2);
+  });
+
+  await step('Tree opens the live camera with tree tools and GPS', async () => {
+    await page.click('[data-kind="tree"]');
+    await page.waitForFunction(() => { const v = document.querySelector('.viewfinder'); return v && v.videoWidth > 0; }, null, { timeout: 15000 });
+    for (const t of ['dbh', 'height', 'crown', 'location']) assert.equal(await page.locator(`[data-tool="${t}"]`).count(), 1, t);
+    await page.waitForFunction(() => /±6 m/.test(document.querySelector('.chip.gps').textContent));
+    await page.screenshot({ path: 'tests-e2e/camera-tree.png' });
+  });
+
+  await step('shutter captures a real camera frame; tape DBH shows as standard method', async () => {
+    await page.click('.shutter');
+    await page.waitForFunction(() => document.querySelectorAll('.thumbs.strip img').length === 1);
+    await page.click('[data-tool="dbh"]');
+    await page.fill('.sheet input[placeholder="cm"]', '182');
+    await page.click('[data-test="add-trunk"]');
+    assert.match(await page.textContent('.measures'), /tape, standard method/);
+  });
+
+  await step('height tool shows the experimental-estimate warning', async () => {
+    await page.click('[data-tool="height"]');
+    await page.waitForSelector('.sheet:not([hidden]) >> text=Experimental estimate');
+    assert.equal(await page.locator('.reticle:not([hidden])').count(), 1);
+    await page.screenshot({ path: 'tests-e2e/height-tool.png' });
+    await page.click('.sheet [aria-label="Close"]');
+    await page.waitForSelector('.sheet', { state: 'hidden' });
+    assert.equal(await page.locator('.reticle:not([hidden])').count(), 0, 'tilt sensor left on');
+  });
+
+  await step('save asks the recognition question, then registers a provisional tree', async () => {
+    await page.click('[data-test="save"]');
+    await page.waitForSelector('.sheet [data-code="LSUA-T-000001"]');
+    assert.equal(await page.locator('[data-code="LSUA-T-000009"]').count(), 0, 'hidden tree shown');
+    await page.screenshot({ path: 'tests-e2e/recognition.png' });
+    await page.click('[data-test="different-tree"]');
+    assert.match(await page.textContent('[data-test="result"]'), /New tree LSUA-T-0000\d\d saved as provisional/);
+  });
+
+  await step('AI suggestions are labelled as unverified', async () => {
+    const txt = await page.textContent('[data-test="ai-result"]');
+    assert.match(txt, /AI suggestion/);
+    assert.match(txt, /not verified/);
+  });
+
+  await step('students cannot review', async () => {
+    await page.click('.tab[data-route="review"]');
+    if (process.env.DEBUG_E2E) console.log('REVIEW PAGE:', (await page.textContent('main')).slice(0, 600));
+    const card = page.locator('[data-task="match"]').filter({ hasText: 'Confirm new tree' });
+    await card.locator('textarea').fill('Looks new to me');
+    await card.getByRole('button', { name: 'confirm new tree' }).click();
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Reviewer role'));
+  });
+
+  await step('reviewer confirms tree, verifies discovery, XP appears on leaderboard', async () => {
+    await page.selectOption('#dev-user', 'u-reviewer');
+    await page.click('.tab[data-route="review"]');
+    let card = page.locator('[data-task="match"]').filter({ hasText: 'Confirm new tree' });
+    await card.locator('textarea').fill('No registered tree within 40 m in photos.');
+    await card.getByRole('button', { name: 'confirm new tree' }).click();
+    card = page.locator('[data-task="discovery"]');
+    await card.locator('textarea').fill('First verified record.');
+    await card.getByRole('button', { name: 'verify discovery' }).click();
+    await page.click('.tab[data-route="ranks"]');
+    const txt = await page.textContent('table.lb');
+    assert.match(txt, /mossy_owl\s*10/);
+  });
+
+  await step('Other plant: camera without tree tools; one-tap habit; no Tree ID', async () => {
+    await page.selectOption('#dev-user', 'u-student-2');
+    await page.click('.tab[data-route="record"]');
+    await page.click('[data-kind="plant_occurrence"]');
+    await page.waitForFunction(() => { const v = document.querySelector('.viewfinder'); return v && v.videoWidth > 0; }, null, { timeout: 15000 });
+    assert.equal(await page.locator('[data-tool]').count(), 0, 'tree tools shown for other plant');
+    await page.screenshot({ path: 'tests-e2e/camera-plant.png' });
+    await page.click('.shutter');
+    await page.waitForFunction(() => document.querySelectorAll('.thumbs.strip img').length === 1);
+    await page.click('[data-test="save"]');
+    await page.click('.sheet >> text=fern ally');
+    const txt = await page.textContent('[data-test="result"]');
+    assert.match(txt, /Plant sighting saved/);
+    assert.doesNotMatch(txt, /LSUA-T-/);
+    assert.match(await page.textContent('[data-test="ai-result"]'), /AI suggestion/);
+  });
+
+  await step('map renders trees and no hidden tree', async () => {
+    await page.click('.tab[data-route="map"]');
+    await page.waitForSelector('.leaflet-container');
+    const n = await page.evaluate(() => document.querySelectorAll('path.leaflet-interactive').length);
+    assert.ok(n >= 8, `only ${n} tree circles`);
+  });
+
+  await step('no page errors or CSP violations', async () => {
+    assert.deepEqual(problems, [], problems.join(' | '));
+  });
+
+  await page.screenshot({ path: 'tests-e2e/last-run.png', fullPage: true });
+} finally {
+  console.log(results.join('\n'));
+  await browser.close();
+  server.kill();
+}

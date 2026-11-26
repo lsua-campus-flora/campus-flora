@@ -1,0 +1,41 @@
+{
+  "synthetic": true,
+  "description": "Student cannot tell which oak it is; goes to the review queue.",
+  "request": {
+    "subject_kind": "tree",
+    "client_submission_id": "89cc0021-168a-42f3-a025-1041c24d4f7e",
+    "device_captured_at": "2027-01-21T10:00:00Z",
+    "observer_position": {
+      "lat": 31.240018,
+      "lon": -92.4499055
+    },
+    "observer_accuracy_m": 12,
+    "position_source": "gps",
+    "tree_position": {
+      "lat": 31.24,
+      "lon": -92.4499055
+    },
+    "tree_position_method": "same_as_observer",
+    "match": {
+      "choice": "not_sure",
+      "candidates_shown": [
+        "LSUA-T-000002",
+        "LSUA-T-000003"
+      ]
+    },
+    "photos": [
+      {
+        "upload_id": "14404a45-f7ff-446c-a53f-dbaf400fa34b",
+        "organ": "whole_tree",
+        "sha256": "447fe784d16b98b341fdc18970a08a94d58e8c00978e4acb2d187e006e467c74",
+        "mime_type": "image/jpeg"
+      }
+    ],
+    "vocab_version": "v1-draft",
+    "device": {
+      "model": "SyntheticPhone 1",
+      "os_version": "test-os 1.0",
+      "app_version": "0.1.0"
+    }
+  }
+}

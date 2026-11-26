@@ -1,0 +1,75 @@
+{
+  "synthetic": true,
+  "description": "Student confirms an already registered tree and records a tape DBH and two traits.",
+  "request": {
+    "subject_kind": "tree",
+    "client_submission_id": "4c46e549-a410-470b-a651-a63bd7b72281",
+    "device_captured_at": "2027-01-20T15:04:05Z",
+    "observer_position": {
+      "lat": 31.2399729,
+      "lon": -92.449958
+    },
+    "observer_accuracy_m": 6,
+    "position_source": "gps",
+    "tree_position": {
+      "lat": 31.24,
+      "lon": -92.449937
+    },
+    "tree_position_method": "map_adjusted",
+    "match": {
+      "choice": "already_registered",
+      "chosen_tree_code": "LSUA-T-000002",
+      "candidates_shown": [
+        "LSUA-T-000001",
+        "LSUA-T-000002",
+        "LSUA-T-000003"
+      ]
+    },
+    "photos": [
+      {
+        "upload_id": "cc47b9db-1c28-417a-ab39-53e22e957aec",
+        "organ": "whole_tree",
+        "sha256": "4a422b832201d10fd57b3fb4d590591e84b99990cc166b02840774ac6cd79213",
+        "mime_type": "image/jpeg"
+      },
+      {
+        "upload_id": "73cde897-b25e-44b2-a987-5d3f5a2527ef",
+        "organ": "bark",
+        "sha256": "dd8e7386a59c3d9a39377ea2e4116a241d64368bd4eaf1250212aca531073793",
+        "mime_type": "image/jpeg"
+      }
+    ],
+    "traits": [
+      {
+        "trait": "overall_condition",
+        "value_term": "good",
+        "observer_confidence": "medium"
+      },
+      {
+        "trait": "epiphyte_vine",
+        "value_term": "spanish_moss"
+      }
+    ],
+    "measurements": [
+      {
+        "variable": "circumference",
+        "value": 182,
+        "unit_of_measure": "cm",
+        "method": "tape_circumference",
+        "measurement_height_m": 1.37,
+        "stem_condition": "single",
+        "raw_inputs": {
+          "tape_type": "circumference",
+          "reading": 182
+        }
+      }
+    ],
+    "vocab_version": "v1-draft",
+    "course_code": "BIOL 3160",
+    "device": {
+      "model": "SyntheticPhone 1",
+      "os_version": "test-os 1.0",
+      "app_version": "0.1.0"
+    }
+  }
+}

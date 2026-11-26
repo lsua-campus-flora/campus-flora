@@ -1,0 +1,9 @@
+{
+  "synthetic": true,
+  "note": "Synthetic development data only. Positions are offsets from an arbitrary origin, not surveyed trees. No real people.",
+  "origin": {
+    "lat": 31.24,
+    "lon": -92.45
+  },
+  "generated_by": "scripts/build-fixtures.js"
+}

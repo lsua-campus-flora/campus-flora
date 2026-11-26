@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f4d2b">
+  <title>LSUA Campus Flora (development)</title>
+  <link rel="icon" href="data:,">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="dev-banner" role="note">Development build · synthetic data only · not approved for student use</div>
+
+  <header class="topbar">
+    <h1>Campus Flora</h1>
+    <label class="dev-user">Acting as
+      <select id="dev-user" aria-label="Development user">
+        <option value="u-student-1">mossy_owl (student)</option>
+        <option value="u-student-2">cypress-kid (student)</option>
+        <option value="u-reviewer">reviewer_1 (reviewer)</option>
+      </select>
+    </label>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <nav class="tabbar" aria-label="Main">
+    <button data-route="map" class="tab">Map</button>
+    <button data-route="record" class="tab">Record</button>
+    <button data-route="review" class="tab">Review</button>
+    <button data-route="ranks" class="tab">Ranks</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

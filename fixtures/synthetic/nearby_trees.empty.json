@@ -1,0 +1,11 @@
+{
+  "synthetic": true,
+  "description": "Fix in open ground with no registered tree in range.",
+  "request": {
+    "position": {
+      "lat": 31.2418042,
+      "lon": -92.4526255
+    },
+    "accuracy_m": 5
+  }
+}

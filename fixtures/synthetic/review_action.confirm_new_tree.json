@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "description": "Reviewer confirms the provisional tree is new; verifies the discovery separately.",
+  "request": {
+    "action": "confirm_new_tree",
+    "review_task_id": "24c95360-3a36-471e-a835-18a7c4f10878",
+    "rationale": "Photos and position show no registered tree within 40 m."
+  },
+  "response": {
+    "review_task_id": "24c95360-3a36-471e-a835-18a7c4f10878",
+    "task_status": "resolved",
+    "audit_event_id": "357cf604-673c-4f90-a3a2-5754bf2f61c6",
+    "tree_code": "LSUA-T-000011",
+    "lifecycle_status": "active"
+  }
+}

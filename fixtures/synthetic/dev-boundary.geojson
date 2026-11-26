@@ -1,0 +1,40 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "version": "dev-0",
+        "source": "DEV-ONLY, not verified — synthetic rectangle",
+        "approved_by": null
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -92.4531506,
+              31.2377447
+            ],
+            [
+              -92.4468494,
+              31.2377447
+            ],
+            [
+              -92.4468494,
+              31.2422553
+            ],
+            [
+              -92.4531506,
+              31.2422553
+            ],
+            [
+              -92.4531506,
+              31.2377447
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

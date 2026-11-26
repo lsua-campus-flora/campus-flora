@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-flora.dev/contracts/v1/request_identification.schema.json",
+  "title": "request_identification — AI-assisted ranked suggestions (Pl@ntNet via server proxy)",
+  "description": "The response is always an unverified suggestion: label and status are constants. Scores are the service's own and are not probabilities. The service key never reaches the browser.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["observation_id", "photo_upload_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "observation_id": { "$ref": "common.schema.json#/$defs/uuid" },
+        "photo_upload_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/uuid" }
+        }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "required": ["scientific_name", "rank", "score"],
+      "additionalProperties": false,
+      "properties": {
+        "scientific_name": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "authorship": { "type": "string", "maxLength": 200 },
+        "rank": { "$ref": "common.schema.json#/$defs/taxonRank" },
+        "family": { "type": "string", "maxLength": 100 },
+        "genus": { "type": "string", "maxLength": 100 },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "gbif_key": { "type": "string", "pattern": "^[0-9]+$" },
+        "common_names": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 100 } }
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": ["identification_id", "label", "status", "source_type", "ai_service", "ai_model_version", "candidates", "attribution"],
+      "additionalProperties": false,
+      "properties": {
+        "identification_id": { "$ref": "common.schema.json#/$defs/uuid" },
+        "label": { "const": "AI suggestion" },
+        "status": { "const": "proposed" },
+        "source_type": { "const": "ai_service" },
+        "ai_service": { "type": "string", "maxLength": 50 },
+        "ai_model_version": { "type": "string", "maxLength": 100 },
+        "candidates": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/candidate" } },
+        "quota_remaining_today": { "type": "integer", "minimum": 0 },
+        "attribution": { "type": "string", "minLength": 3, "maxLength": 200 }
+      }
+    }
+  }
+}

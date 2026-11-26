@@ -1,0 +1,52 @@
+{
+  "synthetic": true,
+  "description": "Non-tree vascular plant: a fern patch seen at one place and time. No Tree ID, no recognition, no measurements.",
+  "request": {
+    "subject_kind": "plant_occurrence",
+    "client_submission_id": "201c2ac4-019f-4131-a3b4-a515772d4bfe",
+    "device_captured_at": "2027-01-22T14:10:00Z",
+    "observer_position": {
+      "lat": 31.2403608,
+      "lon": -92.4506301
+    },
+    "observer_accuracy_m": 7,
+    "position_source": "gps",
+    "tree_position": {
+      "lat": 31.2403699,
+      "lon": -92.4506406
+    },
+    "tree_position_method": "offset_estimated",
+    "establishment_origin_claim": "spontaneous",
+    "occurrence": {
+      "growth_habit": "fern_ally",
+      "abundance_class": "many_over_10"
+    },
+    "photos": [
+      {
+        "upload_id": "fe9c4b6b-e3d7-484d-a572-6c022cea8108",
+        "organ": "whole_plant",
+        "sha256": "e61cb41486aea01315a9ab715102318c9543cca5c84e3e0e52b90b25d4bae3d0",
+        "mime_type": "image/jpeg"
+      },
+      {
+        "upload_id": "1361ba99-d15a-456b-a7b7-0141ef87d31d",
+        "organ": "leaf",
+        "sha256": "ee88b515c90570b2d32aaf4618a31e74bc6b10fb03adade40a7c46c29fb416ac",
+        "mime_type": "image/jpeg"
+      }
+    ],
+    "traits": [
+      {
+        "trait": "light_exposure",
+        "value_term": "shade"
+      }
+    ],
+    "vocab_version": "v1-draft",
+    "course_code": "BIOL 3160",
+    "device": {
+      "model": "SyntheticPhone 1",
+      "os_version": "test-os 1.0",
+      "app_version": "0.1.0"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "synthetic": true,
+  "description": "Mocked Pl@ntNet-style ranked suggestions (scores invented for testing, not real model output).",
+  "request": {
+    "observation_id": "f491c560-ad41-4cf6-a549-5c5bf076158a",
+    "photo_upload_ids": [
+      "147fec90-3df5-45b4-abb0-ae89e629e7cd",
+      "bfd07cce-55a6-4917-a7f0-f19835ded9de"
+    ]
+  },
+  "response": {
+    "identification_id": "f54bbdf9-c557-4c7b-a262-0316f63dcdd3",
+    "label": "AI suggestion",
+    "status": "proposed",
+    "source_type": "ai_service",
+    "ai_service": "mock-plantnet",
+    "ai_model_version": "mock-0",
+    "candidates": [
+      {
+        "scientific_name": "Liquidambar styraciflua",
+        "authorship": "L.",
+        "rank": "species",
+        "family": "Altingiaceae",
+        "genus": "Liquidambar",
+        "score": 0.62
+      },
+      {
+        "scientific_name": "Acer rubrum",
+        "authorship": "L.",
+        "rank": "species",
+        "family": "Sapindaceae",
+        "genus": "Acer",
+        "score": 0.21
+      },
+      {
+        "scientific_name": "Platanus occidentalis",
+        "authorship": "L.",
+        "rank": "species",
+        "family": "Platanaceae",
+        "genus": "Platanus",
+        "score": 0.07
+      }
+    ],
+    "quota_remaining_today": 499,
+    "attribution": "Identification suggestions: Pl@ntNet (mock in development)"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-flora.dev/contracts/v1/create_tree_candidate.schema.json",
+  "title": "create_tree_candidate — provisional tree from an observation marked 'different tree'",
+  "description": "Issues a permanent LSUA-T code with lifecycle_status provisional and opens a pending discovery claim plus a review task. Only a reviewer can make the tree active. The claim order is server receipt time (D-22).",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["observation_id", "growth_form"],
+      "additionalProperties": false,
+      "properties": {
+        "observation_id": { "$ref": "common.schema.json#/$defs/uuid" },
+        "growth_form": { "$ref": "common.schema.json#/$defs/vocabCode" },
+        "establishment_origin_claim": { "$ref": "common.schema.json#/$defs/vocabCode" },
+        "origin_evidence": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "response": {
+      "type": "object",
+      "required": ["tree_code", "lifecycle_status", "discovery_claim", "review_task_id"],
+      "additionalProperties": false,
+      "properties": {
+        "tree_code": { "$ref": "common.schema.json#/$defs/treeCode" },
+        "lifecycle_status": { "const": "provisional" },
+        "review_task_id": { "$ref": "common.schema.json#/$defs/uuid" },
+        "discovery_claim": {
+          "type": "object",
+          "required": ["discovery_event_id", "discovery_type", "status", "server_received_at"],
+          "additionalProperties": false,
+          "properties": {
+            "discovery_event_id": { "$ref": "common.schema.json#/$defs/uuid" },
+            "discovery_type": { "const": "new_individual" },
+            "status": { "const": "pending" },
+            "server_received_at": { "$ref": "common.schema.json#/$defs/timestamp" }
+          }
+        }
+      }
+    }
+  }
+}

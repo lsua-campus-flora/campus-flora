@@ -1,0 +1,492 @@
+// Campus Flora development shell (W-A). Vanilla JS, no framework.
+// Runs entirely against the in-memory mock of contract v1 with synthetic data.
+// Security: all user and server text goes through textContent / DOM building,
+// never innerHTML (lesson from Moss Hunt S-1).
+
+import { createMockApi, mockPlantNetAdapter, ApiError } from '../../src/api/mock.js';
+import { dbhFromCircumference, clinometerHeight, pitchFromBeta, rangeFlags, BREAST_HEIGHT_M } from '../../src/lib/measure.js';
+
+const APP_VERSION = '0.1.0-dev';
+const VOCAB_URL = '../../fixtures/synthetic/vocab-v1-draft.json';
+const SYNTHETIC_FIX = { position: { lat: 31.24, lon: -92.44995 }, accuracy_m: 6 }; // beside the synthetic oak cluster
+
+// ---------- tiny DOM helpers (textContent only) ----------
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'text') el.textContent = v;
+    else if (k === 'style') el.style.cssText = v; // CSSOM, allowed under the strict CSP
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const c of children.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+const view = document.getElementById('view');
+function render(...nodes) { view.replaceChildren(...nodes.flat().filter((n) => n != null && n !== false)); view.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3200);
+}
+const uuid = () => crypto.randomUUID();
+async function sha256Hex(file) {
+  const buf = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function seg(options, current, onPick, labelFn = (o) => o.replace(/_/g, ' ')) {
+  return h('div', { class: 'seg', role: 'group' }, options.map((o) =>
+    h('button', { type: 'button', 'aria-pressed': String(o === current), onclick: () => onPick(o) }, labelFn(o))));
+}
+const userId = () => document.getElementById('dev-user').value;
+function call(fn) {
+  try { return fn(); } catch (e) {
+    if (e instanceof ApiError) { toast(e.message); return null; } // expected refusal, shown to the user
+    toast(`Error: ${e.message}`);
+    console.error(e);
+    return null;
+  }
+}
+
+// ---------- boot ----------
+let api, vocab;
+async function boot() {
+  const [seedTrees, v, boundary] = await Promise.all([
+    fetch('../../fixtures/synthetic/trees.seed.json').then((r) => r.json()),
+    fetch(VOCAB_URL).then((r) => r.json()),
+    fetch('../../fixtures/synthetic/dev-boundary.geojson').then((r) => r.json())
+  ]);
+  vocab = v;
+  api = createMockApi({
+    seedTrees, vocab, boundary,
+    users: [
+      { id: 'u-student-1', role: 'student', handle: 'mossy_owl', leaderboard_visibility: 'campus' },
+      { id: 'u-student-2', role: 'student', handle: 'cypress-kid', leaderboard_visibility: 'campus' },
+      { id: 'u-reviewer', role: 'reviewer', handle: 'reviewer_1', leaderboard_visibility: 'hidden' }
+    ],
+    newId: uuid
+  });
+  window.__campusFlora = { api }; // dev/test hook only
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => go(b.dataset.route)));
+  go(location.hash.slice(1) || 'record');
+}
+
+const routes = { map: showMap, record: startRecord, review: showReview, ranks: showRanks };
+function go(route) {
+  if (!routes[route]) route = 'record';
+  stopCamera();
+  document.body.classList.remove('camera-mode');
+  location.hash = route;
+  document.querySelectorAll('.tab').forEach((b) => {
+    if (b.dataset.route === route) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  routes[route]();
+}
+
+// ---------- Record flow: camera-first ----------
+// Opening screen: Tree | Other plant. Either choice opens the camera at once.
+// Tree camera carries the tree tools (DBH/circumference, height, crown,
+// location). Other-plant camera carries only photography + identification.
+// Measurement provenance is always visible: tape entries are the standard
+// field method (still unreviewed); phone-tilt heights are experimental
+// estimates. The camera never measures DBH.
+
+const TREE_ORGANS = ['whole_tree', 'bark', 'leaf', 'flower', 'fruit', 'trunk_at_1_37m', 'symptom'];
+const PLANT_ORGANS = ['whole_plant', 'leaf', 'flower', 'fruit'];
+const label = (s) => (s === 'trunk_at_1_37m' ? 'trunk at 1.37 m' : s.replace(/_/g, ' '));
+
+let draft;
+let cam = { stream: null, watchId: null };
+
+function stopCamera() {
+  cam.stream?.getTracks().forEach((t) => t.stop());
+  cam.stream = null;
+  if (cam.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(cam.watchId);
+  cam.watchId = null;
+  window.removeEventListener('deviceorientation', onOrient);
+}
+
+function startRecord() {
+  stopCamera();
+  draft = {
+    kind: null, fix: null, treePos: null, treePosMethod: 'same_as_observer', match: null, growthForm: 'single_stem',
+    organ: null, photos: [], traits: {}, measurements: [], occurrence: { growth_habit: null }, origin: 'unknown',
+    clino: { on: false, pitch: null, base: null, top: null }
+  };
+  document.body.classList.remove('camera-mode');
+  render(
+    h('div', { class: 'start' },
+      h('h2', {}, 'What are you photographing?'),
+      h('button', { type: 'button', class: 'start-btn tree', 'data-kind': 'tree', onclick: () => openCamera('tree') },
+        h('span', { class: 'big' }, 'Tree'), h('span', {}, 'Photos, ID, trunk, height, crown')),
+      h('button', { type: 'button', class: 'start-btn plant', 'data-kind': 'plant_occurrence', onclick: () => openCamera('plant_occurrence') },
+        h('span', { class: 'big' }, 'Other plant'), h('span', {}, 'Photos and identification')),
+      h('p', { class: 'muted' }, 'Any tree can be recorded, saplings included. Shrubs, herbs, grasses, vines and ferns are "Other plant".')));
+}
+
+// ----- location (runs in the background while the camera is open) -----
+function gpsQuality(acc) { return acc <= 8 ? 'good' : acc <= 20 ? 'fair' : 'poor'; }
+function setFix(fix, source) {
+  draft.fix = { ...fix, source };
+  if (draft.treePosMethod !== 'map_adjusted') draft.treePos = { ...fix.position };
+  updateChips();
+}
+function startLocation() {
+  if (!navigator.geolocation) return;
+  cam.watchId = navigator.geolocation.watchPosition(
+    (p) => { if (draft.fix?.source !== 'synthetic') setFix({ position: { lat: p.coords.latitude, lon: p.coords.longitude }, accuracy_m: p.coords.accuracy }, 'gps'); },
+    () => updateChips(), { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+}
+
+// ----- the camera screen -----
+let ui = {};
+async function openCamera(kind) {
+  document.getElementById('toast').classList.remove('show');
+  draft.kind = kind;
+  draft.organ = kind === 'tree' ? 'whole_tree' : 'whole_plant';
+  document.body.classList.add('camera-mode');
+
+  const video = h('video', { class: 'viewfinder', autoplay: true, playsinline: true, muted: true });
+  const reticle = h('div', { class: 'reticle', hidden: true }, h('div', { class: 'cross' }), h('div', { class: 'angle', text: '—' }));
+  const noCam = h('div', { class: 'nocam', hidden: true },
+    h('p', {}, 'Camera unavailable here.'),
+    h('button', { type: 'button', onclick: pickFile }, 'Choose a photo'));
+  ui = {
+    video, reticle, noCam,
+    gps: h('button', { type: 'button', class: 'chip gps', onclick: openLocationSheet }, h('span', { class: 'dot' }), h('span', { text: 'Locating…' })),
+    count: h('span', { class: 'chip', text: '0 photos' }),
+    organs: h('div', { class: 'organs' }),
+    thumbs: h('div', { class: 'thumbs strip' }),
+    tools: kind === 'tree' ? h('div', { class: 'tools' },
+      h('button', { type: 'button', class: 'tool', 'data-tool': 'dbh', onclick: openTrunkSheet }, 'Trunk'),
+      h('button', { type: 'button', class: 'tool', 'data-tool': 'height', onclick: toggleClinometer }, 'Height'),
+      h('button', { type: 'button', class: 'tool', 'data-tool': 'crown', onclick: openCrownSheet }, 'Crown'),
+      h('button', { type: 'button', class: 'tool', 'data-tool': 'location', onclick: openLocationSheet }, 'Location')) : null,
+    measures: h('div', { class: 'measures' }),
+    sheet: h('div', { class: 'sheet', hidden: true }),
+    shutter: h('button', { type: 'button', class: 'shutter', 'aria-label': 'Take photo', onclick: takePhoto }),
+    save: h('button', { type: 'button', class: 'primary save', 'data-test': 'save', onclick: onSave }, 'Save & identify')
+  };
+
+  render(h('section', { class: 'camera', 'data-camera': kind },
+    h('div', { class: 'stage' }, video, reticle, noCam,
+      h('div', { class: 'top-row' },
+        h('button', { type: 'button', class: 'chip', onclick: startRecord, 'aria-label': 'Close camera' }, '✕'),
+        h('span', { class: 'chip kind' }, kind === 'tree' ? 'Tree' : 'Other plant'), ui.gps, ui.count),
+      ui.measures),
+    ui.organs, ui.tools,
+    h('div', { class: 'bottom-row' }, ui.thumbs, ui.shutter, ui.save),
+    h('div', { class: 'dev-row' },
+      h('button', { type: 'button', 'data-test': 'synthetic-fix', onclick: () => { setFix(SYNTHETIC_FIX, 'synthetic'); toast('Synthetic test position set'); } }, 'Synthetic position'),
+      h('button', { type: 'button', 'data-test': 'synthetic-photo', onclick: addSyntheticPhoto }, 'Synthetic photo')),
+    ui.sheet));
+  renderOrgans(); updateChips();
+  startLocation();
+
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera API');
+    cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false });
+    video.srcObject = cam.stream;
+  } catch {
+    video.hidden = true; noCam.hidden = false;
+  }
+}
+
+function renderOrgans() {
+  const list = draft.kind === 'tree' ? TREE_ORGANS : PLANT_ORGANS;
+  ui.organs.replaceChildren(...list.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(o === draft.organ), onclick: () => { draft.organ = o; renderOrgans(); } }, label(o))));
+}
+
+function updateChips() {
+  if (!ui.gps) return;
+  const f = draft.fix;
+  ui.gps.className = `chip gps ${f ? gpsQuality(f.accuracy_m) : ''}`;
+  ui.gps.lastChild.textContent = f ? `±${Math.round(f.accuracy_m)} m${f.source === 'synthetic' ? ' (test)' : ''}${draft.treePosMethod === 'map_adjusted' ? ' · pin set' : ''}` : 'Locating…';
+  ui.count.textContent = `${draft.photos.length} photo${draft.photos.length === 1 ? '' : 's'}`;
+  ui.thumbs.replaceChildren(...draft.photos.slice(-4).map((p) => h('img', { src: p.url, alt: label(p.organ) })));
+  ui.measures.replaceChildren(...draft.measurements.map((m) => h('div', { class: `mchip ${m.method === 'phone_clinometer_tangent' ? 'experimental' : 'standard'}` },
+    `${label(m.variable)} ${m.value} ${m.unit_of_measure} · ${m.method === 'phone_clinometer_tangent' ? 'experimental estimate' : 'tape, standard method'}`)));
+}
+
+// ----- photos -----
+async function addPhotoBlob(blob, mime) {
+  draft.photos.push({ upload_id: uuid(), organ: draft.organ, sha256: await sha256Hex(blob), mime_type: mime, url: URL.createObjectURL(blob), blob });
+  updateChips();
+}
+async function takePhoto() {
+  const v = ui.video;
+  if (!cam.stream || !v.videoWidth) return pickFile();
+  const scale = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight)); // Moss Hunt-style downscale
+  const c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+  ui.shutter.classList.add('flash'); setTimeout(() => ui.shutter.classList.remove('flash'), 150);
+  await addPhotoBlob(blob, 'image/jpeg');
+}
+function pickFile() {
+  const input = h('input', { type: 'file', accept: 'image/*', capture: 'environment', style: 'display:none' });
+  input.addEventListener('change', async () => {
+    const f = input.files[0];
+    if (f && f.type.startsWith('image/')) await addPhotoBlob(f, ['image/png', 'image/webp', 'image/heic'].includes(f.type) ? f.type : 'image/jpeg');
+    input.remove();
+  });
+  document.body.append(input); input.click();
+}
+async function addSyntheticPhoto() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = `hsl(${(draft.photos.length * 47) % 360} 40% 45%)`; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = '#fff'; g.fillText(String(draft.photos.length + 1), 28, 36);
+  await addPhotoBlob(await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8)), 'image/jpeg');
+}
+
+// ----- bottom sheets -----
+function openSheet(title, ...body) {
+  ui.sheet.replaceChildren(h('div', { class: 'sheet-head' }, h('h3', {}, title), h('button', { type: 'button', class: 'chip', onclick: closeSheet, 'aria-label': 'Close' }, '✕')), ...body);
+  ui.sheet.hidden = false;
+}
+function closeSheet() {
+  ui.sheet.hidden = true; ui.sheet.replaceChildren(); ui.sheet.classList.remove('compact');
+  if (draft?.clino.on) { draft.clino.on = false; ui.reticle.hidden = true; window.removeEventListener('deviceorientation', onOrient); }
+}
+const num = (ph) => h('input', { type: 'number', inputmode: 'decimal', step: '0.1', min: '0', placeholder: ph });
+
+function openTrunkSheet() {
+  const mode = { v: 'tape_circumference' };
+  const reading = num('cm');
+  const stem = h('select', { 'aria-label': 'Stem' }, [1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n }, `stem ${n}`)));
+  const cond = h('select', { 'aria-label': 'Stem condition' }, vocab.vocabularies.stem_condition.map((c) => h('option', { value: c }, label(c))));
+  const modeSeg = h('div');
+  const drawSeg = () => modeSeg.replaceChildren(seg(['tape_circumference', 'diameter_tape'], mode.v, (x) => { mode.v = x; drawSeg(); }, (x) => (x === 'tape_circumference' ? 'circumference tape' : 'diameter tape')));
+  drawSeg();
+  openSheet('Trunk at 1.37 m (4.5 ft)',
+    h('p', { class: 'muted' }, 'Wrap a tape around the trunk at 1.37 m. For a sapling shorter than 1.37 m, skip this and record height only.'),
+    modeSeg, h('label', { class: 'field' }, 'Tape reading (cm)', reading),
+    h('div', { class: 'row' }, cond, stem),
+    h('button', { type: 'button', class: 'primary', 'data-test': 'add-trunk', onclick: () => {
+      const raw = Number(reading.value);
+      if (!(raw > 0)) return toast('Enter the tape reading in cm');
+      const circ = mode.v === 'tape_circumference';
+      const dbh = circ ? dbhFromCircumference(raw).value : raw;
+      draft.measurements.push({
+        variable: circ ? 'circumference' : 'dbh', value: raw, unit_of_measure: 'cm', method: circ ? 'tape_circumference' : 'diameter_tape',
+        measurement_height_m: BREAST_HEIGHT_M, stem_condition: cond.value, stem_number: Number(stem.value),
+        raw_inputs: { tape_type: circ ? 'circumference' : 'diameter', reading: raw }
+      });
+      if (cond.value !== 'single') draft.growthForm = cond.value === 'multistem' || cond.value === 'forked_below_bh' ? 'multistem' : draft.growthForm;
+      const flags = rangeFlags({ dbhCm: dbh });
+      toast(`DBH ${dbh} cm${flags.length ? ` · check: ${flags.join(', ')}` : ''}`);
+      closeSheet(); updateChips();
+    } }, 'Add'));
+}
+
+function openCrownSheet() {
+  const ns = num('m'); const ew = num('m');
+  const method = { v: 'taped' };
+  const mSeg = h('div');
+  const draw = () => mSeg.replaceChildren(seg(['taped', 'paced'], method.v, (x) => { method.v = x; draw(); }));
+  draw();
+  openSheet('Crown spread',
+    h('p', { class: 'muted' }, 'Measure drip line to drip line along north–south, then east–west.'),
+    h('label', { class: 'field' }, 'North–south (m)', ns), h('label', { class: 'field' }, 'East–west (m)', ew), mSeg,
+    h('button', { type: 'button', class: 'primary', onclick: () => {
+      const a = Number(ns.value), b = Number(ew.value);
+      if (!(a > 0 && b > 0)) return toast('Enter both diameters');
+      draft.measurements.push(
+        { variable: 'crown_diameter_1', value: a, unit_of_measure: 'm', method: method.v, crown_axis_bearing_deg: 0, raw_inputs: { axis: 'N-S', reading: a } },
+        { variable: 'crown_diameter_2', value: b, unit_of_measure: 'm', method: method.v, crown_axis_bearing_deg: 90, raw_inputs: { axis: 'E-W', reading: b } });
+      closeSheet(); updateChips();
+    } }, 'Add'));
+}
+
+function openLocationSheet() {
+  if (!draft.fix) return toast('Waiting for a position');
+  const mapEl = h('div', { id: 'pinmap' });
+  openSheet('Move the pin onto the plant', mapEl, h('p', { class: 'muted' }, 'Your own position is stored but never shown on any map.'),
+    h('button', { type: 'button', class: 'primary', onclick: closeSheet }, 'Done'));
+  if (!window.L) return;
+  const p = draft.treePos;
+  const map = L.map(mapEl).setView([p.lat, p.lon], 19);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, attribution: '© OpenStreetMap contributors' }).addTo(map);
+  L.circle([draft.fix.position.lat, draft.fix.position.lon], { radius: draft.fix.accuracy_m, weight: 1 }).addTo(map);
+  const marker = L.marker([p.lat, p.lon], { draggable: true }).addTo(map);
+  marker.on('dragend', () => { const q = marker.getLatLng(); draft.treePos = { lat: +q.lat.toFixed(7), lon: +q.lng.toFixed(7) }; draft.treePosMethod = 'map_adjusted'; updateChips(); });
+}
+
+// ----- height: camera clinometer (experimental) -----
+function onOrient(e) {
+  draft.clino.pitch = pitchFromBeta(e.beta);
+  if (ui.reticle) ui.reticle.lastChild.textContent = draft.clino.pitch == null ? '—' : `${draft.clino.pitch.toFixed(1)}°`;
+}
+async function toggleClinometer() {
+  const c = draft.clino;
+  if (c.on) { closeSheet(); return; }
+  try {
+    if (typeof DeviceOrientationEvent?.requestPermission === 'function' && (await DeviceOrientationEvent.requestPermission()) !== 'granted') {
+      toast('Motion access denied: enter height by hand');
+    }
+  } catch { /* not iOS */ }
+  window.addEventListener('deviceorientation', onOrient);
+  c.on = true; c.base = null; c.top = null; ui.reticle.hidden = false;
+  const baseline = num('m');
+  const method = { v: 'taped' };
+  const angles = h('div', { class: 'muted', text: 'Base: —  ·  Top: —' });
+  const show = () => { angles.textContent = `Base: ${c.base ?? '—'}°  ·  Top: ${c.top ?? '—'}°`; };
+  const grab = (which) => { if (c.pitch == null) return toast('No tilt reading on this device'); c[which] = +c.pitch.toFixed(1); show(); };
+  const manual = num('m');
+  const mSeg = h('div');
+  const draw = () => mSeg.replaceChildren(seg(['taped', 'paced'], method.v, (x) => { method.v = x; draw(); }));
+  draw();
+  openSheet('Height',
+    h('div', { class: 'badge estimate' }, 'Experimental estimate: phone tilt is not yet calibrated or field-validated'),
+    h('p', { class: 'muted' }, 'Aim the crosshair at the trunk base, tap Base; at the highest point, tap Top.'),
+    h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => grab('base') }, 'Base'), h('button', { type: 'button', onclick: () => grab('top') }, 'Top')), angles,
+    h('label', { class: 'field' }, 'Horizontal distance to trunk (m)', baseline), mSeg,
+    h('button', { type: 'button', class: 'primary', onclick: () => {
+      const r = call(() => clinometerHeight({ angleTopDeg: c.top, angleBaseDeg: c.base, baselineM: Number(baseline.value), baselineMethod: method.v, angleSigmaDeg: 2, baselineSigmaM: method.v === 'paced' ? 0.5 : 0.1 }));
+      if (!r) return;
+      draft.measurements.push({ variable: 'total_height', value: r.value, unit_of_measure: 'm', method: r.method, raw_inputs: { ...r.raw_inputs, angle_sigma_note: 'uncalibrated default' } });
+      toast(`Height ≈ ${r.value} m ± ${r.uncertainty} m (experimental)`);
+      closeSheet(); updateChips();
+    } }, 'Save estimate'),
+    h('h3', {}, 'Or enter a height measured another way'),
+    h('label', { class: 'field' }, 'Height (m) by tape or instrument', manual),
+    h('button', { type: 'button', onclick: () => {
+      const v = Number(manual.value);
+      if (!(v > 0)) return toast('Enter a height in m');
+      draft.measurements.push({ variable: 'total_height', value: v, unit_of_measure: 'm', method: 'taped', raw_inputs: { reading: v } });
+      closeSheet(); updateChips();
+    } }, 'Add measured height'));
+  ui.sheet.classList.add('compact');
+}
+
+// ----- save: recognition (tree) or habit (plant), then identify -----
+function onSave() {
+  if (!draft.photos.length) return toast('Take at least one photo');
+  if (!draft.fix) return toast('Waiting for a position');
+  if (draft.kind === 'tree') return recognitionSheet();
+  const pick = (x) => { draft.occurrence.growth_habit = x; submit(); };
+  openSheet('What kind of plant?', h('div', { class: 'seg big' }, vocab.vocabularies.growth_habit.map((x) => h('button', { type: 'button', onclick: () => pick(x) }, label(x)))),
+    h('p', { class: 'muted' }, 'One tap. Identification comes next.'));
+}
+
+function recognitionSheet() {
+  const res = call(() => api.nearbyTrees(userId(), { position: draft.treePos, accuracy_m: draft.fix.accuracy_m }));
+  if (!res) return;
+  const shown = res.candidates.map((c) => c.tree_code);
+  const choose = (choice, code) => { draft.match = { choice, candidates_shown: shown, ...(code ? { chosen_tree_code: code } : {}) }; submit(); };
+  openSheet(res.candidates.length ? 'Is it one of these registered trees?' : 'No registered tree here',
+    ...res.candidates.map((c) => h('div', { class: 'candidate', 'data-code': c.tree_code },
+      h('div', {}, h('div', { class: 'code' }, c.tree_code),
+        h('div', {}, c.common_name ?? c.accepted_name ?? 'Unidentified', c.lifecycle_status === 'provisional' ? ' · provisional' : ''),
+        h('div', { class: 'muted' }, `${c.distance_m} m away`)),
+      h('button', { type: 'button', onclick: () => choose('already_registered', c.tree_code) }, 'This one'))),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'primary', 'data-test': 'different-tree', onclick: () => choose('different_tree') }, res.candidates.length ? 'A different tree' : 'Register new tree'),
+      res.candidates.length ? h('button', { type: 'button', onclick: () => choose('not_sure') }, 'Not sure') : null),
+    h('p', { class: 'muted' }, 'Trees are never merged automatically. "Not sure" goes to a reviewer.'));
+}
+
+function submit() {
+  const base = {
+    subject_kind: draft.kind,
+    client_submission_id: uuid(),
+    device_captured_at: new Date().toISOString(),
+    observer_position: draft.fix.position,
+    observer_accuracy_m: Math.max(0.1, draft.fix.accuracy_m),
+    position_source: draft.fix.source === 'gps' ? 'gps' : 'manual',
+    tree_position: draft.treePos,
+    tree_position_method: draft.treePosMethod,
+    photos: draft.photos.slice(0, 8).map(({ upload_id, organ, sha256, mime_type }) => ({ upload_id, organ, sha256, mime_type })),
+    vocab_version: vocab.version,
+    device: { model: navigator.platform || 'unknown', os_version: 'n/a', app_version: APP_VERSION }
+  };
+  const req = draft.kind === 'tree'
+    ? { ...base, match: draft.match, ...(draft.measurements.length ? { measurements: draft.measurements } : {}) }
+    : { ...base, establishment_origin_claim: draft.origin, occurrence: { growth_habit: draft.occurrence.growth_habit } };
+  const res = call(() => api.submitObservation(userId(), req));
+  if (!res) return;
+  let created = null;
+  if (res.match_status === 'provisional_new') created = call(() => api.createTreeCandidate(userId(), { observation_id: res.observation_id, growth_form: draft.growthForm }));
+  const ident = call(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: base.photos.slice(0, 5).map((p) => p.upload_id) }, mockPlantNetAdapter));
+  stopCamera();
+  document.body.classList.remove('camera-mode');
+  showResult(res, created, ident);
+}
+
+function showResult(res, created, ident) {
+  const lines = res.subject_kind === 'plant_occurrence'
+    ? ['Plant sighting saved.']
+    : created
+      ? [`New tree ${created.tree_code} saved as provisional.`, 'It becomes active, and the discovery counts, only after a reviewer confirms it.']
+      : res.match_status === 'linked_by_student' ? [`Observation added to ${res.tree_code}.`] : ['Saved. A reviewer will decide which tree this is.'];
+  render(
+    h('h2', {}, 'Saved'),
+    h('div', { class: 'card stack', 'data-test': 'result' }, lines.map((l) => h('div', {}, l)),
+      res.flags?.length ? h('div', { class: 'muted' }, `Flags for review: ${res.flags.join(', ')}`) : null),
+    ident ? h('div', { class: 'card stack', 'data-test': 'ai-result' },
+      h('div', {}, h('span', { class: 'badge ai' }, ident.label), ' not verified: a reviewer will check it'),
+      ident.candidates.map((c, i) => h('div', {}, `${i + 1}. `, h('i', {}, c.scientific_name), ` (${c.family ?? c.rank}) · score ${c.score.toFixed(2)}`)),
+      h('div', { class: 'muted' }, ident.attribution)) : null,
+    h('button', { type: 'button', class: 'primary', onclick: startRecord, style: 'margin-top:12px' }, 'Record another'));
+}
+
+// ---------- Review (reviewer role) ----------
+function showReview() {
+  const tasks = [...api._science.reviewTasks.values()].filter((t) => t.status !== 'resolved');
+  const actionsFor = (t) => ({
+    match: t.reason === 'Confirm new tree' ? ['confirm_new_tree', 'reject_observation'] : ['reject_observation'],
+    discovery: ['verify_discovery', 'reject_discovery'],
+    identification: ['accept_identification', 'reject_identification']
+  })[t.task_type] ?? [];
+  render(
+    h('h2', {}, `Review queue (${tasks.length})`),
+    h('p', { class: 'muted' }, 'Switch "Acting as" to reviewer_1. Every decision needs a reason and is logged.'),
+    tasks.map((t) => {
+      const why = h('textarea', { rows: 2, placeholder: 'Reason (required)', 'aria-label': 'Reason' });
+      return h('div', { class: 'card stack', 'data-task': t.task_type },
+        h('div', {}, h('strong', {}, t.task_type), ' · ', t.reason),
+        why,
+        h('div', { class: 'row' }, actionsFor(t).map((a) => h('button', { type: 'button', onclick: () => {
+          const req = { action: a, review_task_id: t.id, rationale: why.value.trim() };
+          if (a.endsWith('_identification')) req.identification_id = t.target_id;
+          if (req.rationale.length < 3) return toast('Add a reason first');
+          const r = call(() => api.reviewAction(userId(), req));
+          if (r) { toast(`Done${r.points_awarded ? ` · +${r.points_awarded[0].amount} XP to ${r.points_awarded[0].handle}` : ''}`); showReview(); }
+        } }, a.replace(/_/g, ' ')))));
+    }));
+}
+
+// ---------- Ranks ----------
+function showRanks() {
+  const lb = call(() => api.leaderboard(userId(), { season_code: '2027SP', scope: 'campus' }));
+  if (!lb) return;
+  render(
+    h('h2', {}, 'Spring 2027 (synthetic)'),
+    h('p', { class: 'muted' }, 'Points come only from records a reviewer has verified.'),
+    lb.entries.length
+      ? h('table', { class: 'lb' }, h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Player'), h('th', {}, 'XP'))),
+        h('tbody', {}, lb.entries.map((e) => h('tr', {}, h('td', {}, e.rank), h('td', {}, e.handle), h('td', {}, e.points)))))
+      : h('div', { class: 'card muted' }, 'No verified points yet.'));
+}
+
+// ---------- Map ----------
+function showMap() {
+  const el = h('div', { id: 'map' });
+  render(h('h2', {}, 'Registered trees (synthetic)'), el, h('p', { class: 'muted' }, 'Circles show position uncertainty. Dashed = provisional. The map shows trees, never people.'));
+  if (!window.L) return toast('Map library not loaded');
+  const trees = [...api._science.trees.values()].filter((t) => t.visibility !== 'hidden' && !['merged', 'removed', 'archived'].includes(t.lifecycle_status));
+  const map = L.map(el).setView([31.24, -92.45], 17);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, attribution: '© OpenStreetMap contributors' }).addTo(map);
+  for (const t of trees) {
+    const c = L.circle([t.position.lat, t.position.lon], { radius: t.position_uncertainty_m, weight: 2, dashArray: t.lifecycle_status === 'provisional' ? '4 4' : null }).addTo(map);
+    const label = document.createElement('div');
+    label.append(h('strong', {}, t.tree_code), h('br'), t.common_name ?? t.accepted_name ?? 'Unidentified');
+    c.bindPopup(label);
+  }
+}
+
+boot().catch((e) => { render(h('div', { class: 'card' }, `Could not start: ${e.message}`)); console.error(e); });

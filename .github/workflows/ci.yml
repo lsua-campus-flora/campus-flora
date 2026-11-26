@@ -1,0 +1,22 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - name: Fixtures are up to date
+        run: npm run fixtures && git diff --exit-code fixtures/
+      - name: Unit and contract tests
+        run: npm test
+      - name: Browser smoke test (phone viewport, fake camera, synthetic GPS)
+        run: npx playwright install --with-deps chromium && npm run test:e2e

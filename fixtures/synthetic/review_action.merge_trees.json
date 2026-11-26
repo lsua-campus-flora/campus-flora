@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "description": "Reviewer merges a duplicate; the retired code still resolves.",
+  "request": {
+    "action": "merge_trees",
+    "review_task_id": "a0821889-c7a6-407f-a520-e943796d4dd2",
+    "rationale": "Same trunk photographed twice; tag-free cluster.",
+    "survivor_tree_code": "LSUA-T-000002",
+    "retired_tree_code": "LSUA-T-000010"
+  },
+  "response": {
+    "review_task_id": "a0821889-c7a6-407f-a520-e943796d4dd2",
+    "task_status": "resolved",
+    "audit_event_id": "7b206828-f58e-4ad2-a9e4-39d514ace4ec",
+    "tree_code": "LSUA-T-000002",
+    "lifecycle_status": "active"
+  }
+}

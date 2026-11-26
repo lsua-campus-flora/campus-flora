@@ -1,0 +1,8 @@
+{
+  "name": "LSUA Campus Flora (development)",
+  "short_name": "Campus Flora",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#fbfaf5",
+  "theme_color": "#1f4d2b"
+}

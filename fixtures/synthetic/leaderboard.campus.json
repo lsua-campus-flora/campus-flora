@@ -1,0 +1,34 @@
+{
+  "synthetic": true,
+  "description": "Semester leaderboard by invented handles.",
+  "request": {
+    "season_code": "2027SP",
+    "scope": "campus",
+    "limit": 10
+  },
+  "response": {
+    "season_code": "2027SP",
+    "generated_at": "2027-02-01T00:00:00Z",
+    "rule_version": "xp-draft-0",
+    "entries": [
+      {
+        "rank": 1,
+        "handle": "mossy_owl",
+        "points": 40,
+        "verified_trees": 3
+      },
+      {
+        "rank": 2,
+        "handle": "cypress-kid",
+        "points": 25,
+        "verified_trees": 2
+      },
+      {
+        "rank": 3,
+        "handle": "bark_reader",
+        "points": 10,
+        "verified_trees": 1
+      }
+    ]
+  }
+}

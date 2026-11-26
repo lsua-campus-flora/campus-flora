@@ -1,0 +1,23 @@
+{
+  "synthetic": true,
+  "description": "Discovery verified; the ledger entry is a consequence, written by the server.",
+  "request": {
+    "action": "verify_discovery",
+    "review_task_id": "0627fdc8-1bf4-4605-a310-aeb3c6f95b64",
+    "rationale": "Tree confirmed new; first verified record."
+  },
+  "response": {
+    "review_task_id": "0627fdc8-1bf4-4605-a310-aeb3c6f95b64",
+    "task_status": "resolved",
+    "audit_event_id": "6ae3a255-02fe-44e1-a5ad-de022d74f9dc",
+    "tree_code": "LSUA-T-000011",
+    "points_awarded": [
+      {
+        "handle": "mossy_owl",
+        "amount": 10,
+        "reason": "new_individual",
+        "rule_version": "xp-draft-0"
+      }
+    ]
+  }
+}

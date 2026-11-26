@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-flora.dev/contracts/v1/leaderboard.schema.json",
+  "title": "leaderboard — semester ranking by pseudonymous handle",
+  "description": "Computed from the append-only points ledger, which only holds points for verified, non-duplicate contributions. No real names, emails or hashes of either; additionalProperties:false keeps them out.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["season_code", "scope"],
+      "additionalProperties": false,
+      "properties": {
+        "season_code": { "type": "string", "pattern": "^[0-9]{4}(SP|SU|FA)$" },
+        "scope": { "enum": ["course", "campus"] },
+        "course_code": { "type": "string", "pattern": "^[A-Z]{3,4} [0-9]{4}$" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      },
+      "if": { "properties": { "scope": { "const": "course" } } },
+      "then": { "required": ["course_code"] }
+    },
+    "response": {
+      "type": "object",
+      "required": ["season_code", "generated_at", "rule_version", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "season_code": { "type": "string", "pattern": "^[0-9]{4}(SP|SU|FA)$" },
+        "generated_at": { "$ref": "common.schema.json#/$defs/timestamp" },
+        "rule_version": { "type": "string", "maxLength": 30 },
+        "entries": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": ["rank", "handle", "points"],
+            "additionalProperties": false,
+            "properties": {
+              "rank": { "type": "integer", "minimum": 1 },
+              "handle": { "type": "string", "pattern": "^[A-Za-z0-9_-]{3,24}$" },
+              "points": { "type": "integer", "minimum": 0 },
+              "verified_trees": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

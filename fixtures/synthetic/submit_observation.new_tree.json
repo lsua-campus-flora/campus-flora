@@ -1,0 +1,67 @@
+{
+  "synthetic": true,
+  "description": "Student says this is a different tree; server answers provisional_new.",
+  "request": {
+    "subject_kind": "tree",
+    "client_submission_id": "6c412029-2692-46ee-ac1c-2f52676776a8",
+    "device_captured_at": "2027-01-20T15:20:00Z",
+    "observer_position": {
+      "lat": 31.2413532,
+      "lon": -92.4521004
+    },
+    "observer_accuracy_m": 5,
+    "position_source": "gps",
+    "tree_position": {
+      "lat": 31.2413712,
+      "lon": -92.4520794
+    },
+    "tree_position_method": "offset_estimated",
+    "match": {
+      "choice": "different_tree",
+      "candidates_shown": []
+    },
+    "photos": [
+      {
+        "upload_id": "bfd07cce-55a6-4917-a7f0-f19835ded9de",
+        "organ": "whole_tree",
+        "sha256": "bd3225610037e73275fe9ddbbd0259075a8640fdc54a96b88dd3d4dd2aa365d0",
+        "mime_type": "image/jpeg"
+      },
+      {
+        "upload_id": "147fec90-3df5-45b4-abb0-ae89e629e7cd",
+        "organ": "leaf",
+        "sha256": "17d37b94fb48b2d86af726b1648109f925758b4a97c6f0f69f16611ce5b55c54",
+        "mime_type": "image/jpeg"
+      }
+    ],
+    "traits": [
+      {
+        "trait": "phenophase",
+        "value_term": "dormant"
+      }
+    ],
+    "measurements": [
+      {
+        "variable": "total_height",
+        "value": 14.6,
+        "unit_of_measure": "m",
+        "method": "phone_clinometer_tangent",
+        "raw_inputs": {
+          "angle_top_deg": 52,
+          "angle_base_deg": -8,
+          "baseline_m": 10,
+          "baseline_method": "taped",
+          "slope_deg": 0,
+          "angle_sigma_deg": 1,
+          "baseline_sigma_m": 0.1
+        }
+      }
+    ],
+    "vocab_version": "v1-draft",
+    "device": {
+      "model": "SyntheticPhone 1",
+      "os_version": "test-os 1.0",
+      "app_version": "0.1.0"
+    }
+  }
+}

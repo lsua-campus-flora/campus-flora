@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-flora.dev/contracts/v1/common.schema.json",
+  "title": "Campus Flora contract v1 — shared definitions",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "treeCode": {
+      "type": "string",
+      "pattern": "^LSUA-T-[0-9]{6}$",
+      "description": "Permanent Tree ID, issued only by the server, never reused."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "point": {
+      "type": "object",
+      "description": "WGS 84 position.",
+      "required": ["lat", "lon"],
+      "additionalProperties": false,
+      "properties": {
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lon": { "type": "number", "minimum": -180, "maximum": 180 }
+      }
+    },
+    "accuracyM": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 5000,
+      "description": "Horizontal accuracy or uncertainty in metres."
+    },
+    "vocabCode": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+      "description": "Code from a versioned controlled vocabulary. Values are validated against vocab_term on the server, not frozen in this contract, so G0 vocabulary edits need no contract change."
+    },
+    "vocabVersion": {
+      "type": "string",
+      "pattern": "^[a-z0-9_.-]{1,32}$"
+    },
+    "validationStatus": {
+      "enum": ["unreviewed", "provisional", "validated", "rejected", "superseded"]
+    },
+    "lifecycleStatus": {
+      "enum": ["provisional", "active", "dead_standing", "removed", "archived", "merged"]
+    },
+    "matchStatus": {
+      "enum": ["unmatched", "linked_by_student", "provisional_new", "needs_review", "linked_by_reviewer", "confirmed_new", "rejected"]
+    },
+    "photoOrgan": {
+      "enum": ["whole_tree", "whole_plant", "trunk_at_1_37m", "bark", "crown", "leaf", "flower", "fruit", "base_roots", "symptom", "fungal_structure", "tag", "reference_card"]
+    },
+    "taxonRank": {
+      "enum": ["infraspecies", "species", "genus", "family", "higher", "unknown"]
+    },
+    "photoRef": {
+      "type": "object",
+      "required": ["upload_id", "organ", "sha256", "mime_type"],
+      "additionalProperties": false,
+      "properties": {
+        "upload_id": { "$ref": "#/$defs/uuid" },
+        "organ": { "$ref": "#/$defs/photoOrgan" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "mime_type": { "enum": ["image/jpeg", "image/png", "image/webp", "image/heic"] }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["error"],
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "enum": ["invalid_input", "not_authenticated", "forbidden", "not_found", "outside_boundary", "rate_limited", "quota_exceeded", "conflict", "duplicate_submission", "service_unavailable"]
+            },
+            "message": { "type": "string", "maxLength": 500 },
+            "field": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

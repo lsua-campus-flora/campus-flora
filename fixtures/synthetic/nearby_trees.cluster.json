@@ -1,0 +1,11 @@
+{
+  "synthetic": true,
+  "description": "Fix beside the live-oak cluster; hidden and merged trees must not appear.",
+  "request": {
+    "position": {
+      "lat": 31.24,
+      "lon": -92.4499475
+    },
+    "accuracy_m": 6
+  }
+}

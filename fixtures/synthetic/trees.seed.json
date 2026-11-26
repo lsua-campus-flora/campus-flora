@@ -1,0 +1,153 @@
+[
+  {
+    "tree_id": "3a446c95-583b-4a01-ad43-cf7e4c33d9c6",
+    "tree_code": "LSUA-T-000001",
+    "position": {
+      "lat": 31.24,
+      "lon": -92.45
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "public",
+    "lifecycle_status": "active",
+    "growth_form": "single_stem",
+    "accepted_name": "Quercus virginiana",
+    "accepted_rank": "species",
+    "common_name": "live oak"
+  },
+  {
+    "tree_id": "57f6a4bb-c44a-46b9-a527-b03fe3692986",
+    "tree_code": "LSUA-T-000002",
+    "position": {
+      "lat": 31.24,
+      "lon": -92.449937
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "public",
+    "lifecycle_status": "active",
+    "growth_form": "single_stem",
+    "accepted_name": "Quercus virginiana",
+    "accepted_rank": "species",
+    "common_name": "live oak"
+  },
+  {
+    "tree_id": "b7dd5ef3-2ec2-46ed-add6-461ac6ac7295",
+    "tree_code": "LSUA-T-000003",
+    "position": {
+      "lat": 31.240009,
+      "lon": -92.449874
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "public",
+    "lifecycle_status": "active",
+    "growth_form": "single_stem",
+    "accepted_name": "Quercus virginiana",
+    "accepted_rank": "species",
+    "common_name": "live oak"
+  },
+  {
+    "tree_id": "5ec7ebb3-dd47-48a8-a0be-e5dfe4598adc",
+    "tree_code": "LSUA-T-000004",
+    "position": {
+      "lat": 31.2402706,
+      "lon": -92.4504201
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "public",
+    "lifecycle_status": "active",
+    "growth_form": "multistem",
+    "accepted_name": "Lagerstroemia indica",
+    "accepted_rank": "species",
+    "common_name": "crape myrtle"
+  },
+  {
+    "tree_id": "83acc4a7-39a6-4cfd-ad98-f201772c8047",
+    "tree_code": "LSUA-T-000005",
+    "position": {
+      "lat": 31.2394587,
+      "lon": -92.4491598
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "public",
+    "lifecycle_status": "active",
+    "growth_form": "palm",
+    "accepted_name": "Sabal palmetto",
+    "accepted_rank": "species",
+    "common_name": "cabbage palm"
+  },
+  {
+    "tree_id": "0f289485-4e7b-433d-a0af-809bedb2f010",
+    "tree_code": "LSUA-T-000006",
+    "position": {
+      "lat": 31.2391881,
+      "lon": -92.4512602
+    },
+    "position_uncertainty_m": 10,
+    "visibility": "public",
+    "lifecycle_status": "active",
+    "growth_form": "single_stem",
+    "accepted_name": "Pinus taeda",
+    "accepted_rank": "species",
+    "common_name": "loblolly pine"
+  },
+  {
+    "tree_id": "1cd4d442-168e-4a6d-a2ff-2c33b2ac2c0f",
+    "tree_code": "LSUA-T-000007",
+    "position": {
+      "lat": 31.2410825,
+      "lon": -92.4484247
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "public",
+    "lifecycle_status": "provisional",
+    "growth_form": "single_stem",
+    "accepted_name": "Magnolia",
+    "accepted_rank": "genus",
+    "common_name": null
+  },
+  {
+    "tree_id": "4ace6b0d-e6c4-4d89-aa0b-041d75cad425",
+    "tree_code": "LSUA-T-000008",
+    "position": {
+      "lat": 31.2399639,
+      "lon": -92.4499685
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "public",
+    "lifecycle_status": "provisional",
+    "growth_form": "single_stem",
+    "accepted_name": null,
+    "accepted_rank": null,
+    "common_name": null
+  },
+  {
+    "tree_id": "94bf2d64-4c39-4c5f-a57b-a9f615a86159",
+    "tree_code": "LSUA-T-000009",
+    "position": {
+      "lat": 31.240018,
+      "lon": -92.449979
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "hidden",
+    "lifecycle_status": "active",
+    "growth_form": "single_stem",
+    "accepted_name": "Taxodium distichum",
+    "accepted_rank": "species",
+    "common_name": "bald cypress"
+  },
+  {
+    "tree_id": "a5dd843b-bf41-44a2-a1e7-564b5f4587b3",
+    "tree_code": "LSUA-T-000010",
+    "position": {
+      "lat": 31.240009,
+      "lon": -92.4499265
+    },
+    "position_uncertainty_m": 4,
+    "visibility": "public",
+    "lifecycle_status": "merged",
+    "growth_form": "single_stem",
+    "accepted_name": "Quercus virginiana",
+    "accepted_rank": "species",
+    "common_name": "live oak",
+    "merged_into": "LSUA-T-000002"
+  }
+]

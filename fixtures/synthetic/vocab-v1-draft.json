@@ -1,0 +1,171 @@
+{
+  "version": "v1-draft",
+  "status": "draft — pending G0 approval",
+  "vocabularies": {
+    "growth_form": [
+      "single_stem",
+      "multistem",
+      "palm"
+    ],
+    "stem_condition": [
+      "single",
+      "forked_below_bh",
+      "leaning",
+      "buttressed",
+      "multistem",
+      "irregular"
+    ],
+    "establishment_origin": [
+      "planted",
+      "spontaneous",
+      "unknown"
+    ],
+    "management_status": [
+      "landscape_bed",
+      "lawn",
+      "hardscape",
+      "naturalized",
+      "unmanaged_woodland"
+    ],
+    "overall_condition": [
+      "good",
+      "fair",
+      "poor",
+      "dying",
+      "dead"
+    ],
+    "crown_dieback_class": [
+      "pct_0",
+      "pct_1_10",
+      "pct_11_25",
+      "pct_26_50",
+      "pct_51_75",
+      "pct_76_99",
+      "pct_100"
+    ],
+    "defoliation_class": [
+      "none",
+      "light",
+      "moderate",
+      "severe"
+    ],
+    "damage_type": [
+      "mower_trimmer_wound",
+      "vehicle",
+      "storm_breakage",
+      "lightning",
+      "fire",
+      "root_disturbance",
+      "vandalism",
+      "girdling_roots"
+    ],
+    "bark_abnormality": [
+      "cracks_seams",
+      "canker",
+      "missing_bark",
+      "bleeding_ooze",
+      "cavity",
+      "included_bark"
+    ],
+    "pest_sign": [
+      "exit_holes",
+      "frass",
+      "galls",
+      "webbing",
+      "scale",
+      "insect_defoliation"
+    ],
+    "disease_symptom": [
+      "leaf_spots",
+      "wilting",
+      "dieback",
+      "canker",
+      "abnormal_growth"
+    ],
+    "fungal_structure": [
+      "conk_bracket",
+      "mushrooms_at_base",
+      "mycelial_fan"
+    ],
+    "epiphyte_vine": [
+      "spanish_moss",
+      "ball_moss",
+      "resurrection_fern",
+      "lichens",
+      "mosses",
+      "vines"
+    ],
+    "phenophase": [
+      "leaf_out",
+      "full_leaf",
+      "flowering",
+      "fruiting",
+      "leaf_color_change",
+      "leaf_drop",
+      "dormant"
+    ],
+    "light_exposure": [
+      "full_sun",
+      "partial_shade",
+      "shade"
+    ],
+    "surrounding_land_cover": [
+      "lawn",
+      "mulched_bed",
+      "pavement",
+      "parking",
+      "woodland",
+      "woodland_edge",
+      "water_edge"
+    ],
+    "management_activity": [
+      "pruned",
+      "mulched",
+      "irrigated",
+      "staked_cabled",
+      "root_zone_disturbed",
+      "recently_planted"
+    ],
+    "growth_habit": [
+      "shrub",
+      "subshrub",
+      "herb_forb",
+      "graminoid",
+      "vine_liana",
+      "fern_ally",
+      "other_vascular"
+    ],
+    "abundance_class": [
+      "single",
+      "few_2_10",
+      "many_over_10"
+    ]
+  },
+  "occurrence_traits": [
+    "phenophase",
+    "light_exposure",
+    "surrounding_land_cover"
+  ],
+  "student_traits": [
+    "overall_condition",
+    "crown_dieback_class",
+    "defoliation_class",
+    "damage_type",
+    "bark_abnormality",
+    "pest_sign",
+    "disease_symptom",
+    "fungal_structure",
+    "epiphyte_vine",
+    "phenophase",
+    "light_exposure",
+    "surrounding_land_cover",
+    "management_activity"
+  ],
+  "traits_requiring_photo": [
+    "damage_type",
+    "bark_abnormality",
+    "pest_sign",
+    "disease_symptom",
+    "fungal_structure"
+  ]
+}
