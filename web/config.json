@@ -1,5 +1,5 @@
 {
   "comment": "Public client settings for the development Supabase project. The anon key is public by design; all access is enforced by database functions and storage policies. Empty values = offline mock mode.",
-  "supabaseUrl": "",
-  "supabaseAnonKey": ""
+  "supabaseUrl": "https://vsrlnggoozdqaixufaqe.supabase.co",
+  "supabaseAnonKey": "sb_publishable_i3IXTiGEg_nw0qGMoYZrww_KPiKWrvN"
 }
