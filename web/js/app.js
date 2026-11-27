@@ -81,9 +81,12 @@ async function boot() {
     api = createSupabaseApi(client);
     auth = createSupabaseAuth(client);
     document.querySelector('.dev-banner').textContent = 'DEV · synthetic test accounts · cloud test database';
-    document.querySelector('.dev-user').replaceChildren(h('button', { type: 'button', class: 'chip', 'data-test': 'sign-out', onclick: async () => { await auth.signOut(); session = null; showSignIn(); } }, 'Sign out'));
+    document.querySelector('.dev-user').replaceChildren(
+      h('span', { class: 'who', 'data-test': 'who', hidden: true }),
+      h('button', { type: 'button', class: 'chip', 'data-test': 'sign-out', hidden: true, onclick: async () => { await auth.signOut(); session = null; showSignIn(); } }, 'Sign out'));
     session = await auth.getSession();
     window.__campusFlora = { api };
+    updateAccountUi();
     return session ? go(location.hash.slice(1) || 'record') : showSignIn();
   }
   const users = [
@@ -101,7 +104,17 @@ async function boot() {
   go(location.hash.slice(1) || 'record');
 }
 
+// Account controls appear only while someone is signed in.
+function updateAccountUi() {
+  const out = document.querySelector('[data-test="sign-out"]');
+  const who = document.querySelector('[data-test="who"]');
+  if (!out) return;
+  out.hidden = !session;
+  if (who) { who.hidden = !session; who.textContent = session?.email ? session.email.replace(/@.*/, '') : ''; }
+}
+
 function showSignIn() {
+  updateAccountUi();
   const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'test account email', 'aria-label': 'Email' });
   const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'password', 'aria-label': 'Password' });
   render(
@@ -110,13 +123,14 @@ function showSignIn() {
     h('div', { class: 'card stack' }, h('label', { class: 'field' }, 'Email', email), h('label', { class: 'field' }, 'Password', pw),
       h('button', { type: 'button', class: 'primary', 'data-test': 'sign-in', onclick: async () => {
         const s = await acall(() => auth.signIn({ email: email.value.trim(), password: pw.value }));
-        if (s) { session = s; pw.value = ''; go('record'); }
+        if (s) { session = s; pw.value = ''; updateAccountUi(); go('record'); }
       } }, 'Sign in')));
 }
 
 const routes = { map: showMap, record: startRecord, review: showReview, ranks: showRanks, check: showPhoneCheck };
 function go(route) {
   if (!routes[route]) route = 'record';
+  if (api?.mode === 'supabase' && !session) return showSignIn();
   stopCamera();
   document.body.classList.remove('camera-mode');
   location.hash = route;

@@ -1,0 +1,60 @@
+name: dev-backup
+# Encrypted backup of the development database and private photos.
+# Output: one artifact 'campus-flora-backup-<UTC timestamp>' containing a single
+# AES-256 encrypted file (openssl, PBKDF2). Artifacts of a public repository can be
+# downloaded by any signed-in GitHub user, so nothing leaves this job unencrypted.
+# Secrets (environment 'development'): DATABASE_URL, SUPABASE_URL,
+# SUPABASE_SERVICE_ROLE_KEY, BACKUP_PASSPHRASE (owner-held; required to decrypt).
+on:
+  workflow_dispatch:
+  # A daily schedule is added once BACKUP_PASSPHRASE exists and the first manual run passes.
+permissions:
+  contents: read
+jobs:
+  backup:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: development
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse to run without an encryption passphrase
+        run: test "${#BACKUP_PASSPHRASE}" -ge 16 || { echo "BACKUP_PASSPHRASE secret (16+ chars) is required" >&2; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: PostgreSQL client matching the server
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - run: npm install --no-audit --no-fund
+      - name: Back up database
+        run: |
+          psql "$DATABASE_URL" -At -c "show server_version"
+          OUT_DIR=backup bash scripts/backup/db-backup.sh
+      - name: Back up private photos
+        run: node scripts/backup/photos.mjs backup backup
+      - name: Package, checksum and encrypt
+        run: |
+          stamp=$(date -u +%Y%m%dT%H%M%SZ)
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          (cd backup && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          echo "files: $(find backup -type f | wc -l); photos: $(($(wc -l < backup/photo_manifest.csv) - 1))"
+          cat backup/counts.csv
+          tar -czf backup.tar.gz backup
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in backup.tar.gz -out "campus-flora-backup-$stamp.tar.gz.enc" -pass env:BACKUP_PASSPHRASE
+          rm -rf backup backup.tar.gz
+          sha256sum "campus-flora-backup-$stamp.tar.gz.enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: campus-flora-backup-${{ env.STAMP }}
+          path: campus-flora-backup-*.tar.gz.enc
+          retention-days: 30
+          if-no-files-found: error

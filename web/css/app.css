@@ -140,3 +140,5 @@ body.camera-mode .dev-banner { position: fixed; z-index: 1100; top: auto; bottom
 .badge-pill { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #e6f2e9; color: var(--leaf); font-weight: 700; font-size: .85rem; }
 button.link { border: 0; background: none; color: var(--leaf); text-decoration: underline; min-height: 44px; padding: 0; text-align: left; }
 .loading { padding: 24px 0; }
+.dev-user .who { font-size: .8rem; margin-right: 6px; opacity: .9; }
+.dev-user { flex-direction: row; align-items: center; }

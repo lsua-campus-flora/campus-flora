@@ -158,6 +158,18 @@ try {
     assert.ok(n >= 8, `only ${n} tree circles`);
   });
 
+  await step('cloud mode signed out: sign-in screen, no sign-out button, tabs stay on sign-in', async () => {
+    const p2 = await ctx.newPage();
+    await p2.route('**/config.json', (r) => r.fulfill({ contentType: 'application/json',
+      body: JSON.stringify({ supabaseUrl: 'https://example-test-ref.supabase.co', supabaseAnonKey: 'sb_publishable_test_only' }) }));
+    await p2.goto(`http://localhost:${PORT}/web/index.html`);
+    await p2.waitForSelector('[data-test="sign-in"]');
+    assert.equal(await p2.locator('[data-test="sign-out"]:visible').count(), 0, 'sign-out visible while signed out');
+    await p2.click('.tab[data-route="ranks"]');
+    await p2.waitForSelector('[data-test="sign-in"]');
+    await p2.close();
+  });
+
   await step('no page errors or CSP violations', async () => {
     assert.deepEqual(problems, [], problems.join(' | '));
   });
