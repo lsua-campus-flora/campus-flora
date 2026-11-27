@@ -16,7 +16,9 @@ permissions:
   contents: read
 jobs:
   deploy:
-    if: ${{ github.event.inputs.confirm == 'DEV' }}
+    # Only from main, only on explicit typed confirmation; secrets come from the
+    # protected 'development' environment (deployment branch rule: main only).
+    if: ${{ github.event.inputs.confirm == 'DEV' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment: development
     env:

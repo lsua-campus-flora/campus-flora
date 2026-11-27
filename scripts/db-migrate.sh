@@ -9,6 +9,10 @@ PSQL=(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -X)
 "${PSQL[@]}" -c "create table if not exists public._campus_flora_migrations (
   filename text primary key, sha256 text not null, applied_at timestamptz not null default now())"
 "${PSQL[@]}" -c "alter table public._campus_flora_migrations enable row level security"
+# Supabase grants API roles on new public tables by default; this bookkeeping table is not for clients.
+"${PSQL[@]}" -c "do \$\$ begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then execute 'revoke all on public._campus_flora_migrations from anon, authenticated'; end if;
+end \$\$"
 
 for f in supabase/migrations/*.sql; do
   name=$(basename "$f")

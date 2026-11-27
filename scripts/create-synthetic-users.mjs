@@ -18,6 +18,9 @@ const ACCOUNTS = [
   { email: 'reviewer2@campus-flora.test', role: 'reviewer', handle: 'reviewer_2' }
 ];
 
+if (ACCOUNTS.some((a) => !a.email.endsWith('@campus-flora.test'))) throw new Error('Only synthetic @campus-flora.test accounts may be created');
+if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(SUPABASE_URL)) throw new Error('SUPABASE_URL must be the development project URL');
+
 const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const db = new pg.Client({ connectionString: DATABASE_URL, ssl: { rejectUnauthorized: false } });
 await db.connect();

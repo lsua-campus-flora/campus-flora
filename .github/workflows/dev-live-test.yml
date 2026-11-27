@@ -1,0 +1,22 @@
+name: dev-live-test
+# Runs the live permission/persistence/gamification checks against the DEVELOPMENT
+# Supabase project using only the public anon key and the synthetic test accounts.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: development
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: node tests-live/live.mjs
