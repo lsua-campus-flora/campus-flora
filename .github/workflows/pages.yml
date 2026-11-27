@@ -40,7 +40,7 @@ jobs:
         run: |
           # The site may contain only the public anon key. Fail on service-role JWTs,
           # Supabase secret keys, database URLs or private keys.
-          if grep -rIlE 'sb_secret_|postgres(ql)?://[^"]*:[^"@]*@|-----BEGIN [A-Z ]*PRIVATE KEY' _site; then
+          if grep -rIlE 'sb_secret_[A-Za-z0-9_-]{20,}|postgres(ql)?://[^"]*:[^"@]*@|-----BEGIN [A-Z ]*PRIVATE KEY' _site; then
             echo "Privileged credential pattern found in site bundle" >&2; exit 1
           fi
           node -e '

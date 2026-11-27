@@ -34,7 +34,7 @@ const step = async (name, fn) => {
 };
 
 try {
-  await page.goto(`http://localhost:${PORT}/`);
+  await page.goto(`http://localhost:${PORT}/web/index.html?mock=1`); // offline mock mode; the cloud backend is covered by tests-live
   await page.waitForSelector('[data-kind]');
 
   await step('opening screen offers exactly Tree and Other plant', async () => {
