@@ -2,10 +2,12 @@
 // Runs only in the GitHub Action (secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
 // TEST_USER_PASSWORD, DATABASE_URL). Never run against production. Idempotent.
 import { createClient } from '@supabase/supabase-js';
-import pg from 'pg';
+import { writeFileSync } from 'node:fs';
 
-const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TEST_USER_PASSWORD, DATABASE_URL } = process.env;
-for (const [k, v] of Object.entries({ SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TEST_USER_PASSWORD, DATABASE_URL })) {
+// Writes role/nickname SQL to tmp/synthetic_roles.sql for psql to apply (psql handles
+// the connection string exactly as the migration step does).
+const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TEST_USER_PASSWORD } = process.env;
+for (const [k, v] of Object.entries({ SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TEST_USER_PASSWORD })) {
   if (!v) throw new Error(`${k} is required`);
 }
 if (TEST_USER_PASSWORD.length < 12) throw new Error('TEST_USER_PASSWORD must be at least 12 characters');
@@ -22,8 +24,8 @@ if (ACCOUNTS.some((a) => !a.email.endsWith('@campus-flora.test'))) throw new Err
 if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(SUPABASE_URL)) throw new Error('SUPABASE_URL must be the development project URL');
 
 const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-const db = new pg.Client({ connectionString: DATABASE_URL, ssl: { rejectUnauthorized: false } });
-await db.connect();
+const sql = [];
+const q = (v) => `'${String(v).replace(/'/g, "''")}'`;
 
 const { data: list, error: listErr } = await admin.auth.admin.listUsers({ perPage: 200 });
 if (listErr) throw listErr;
@@ -40,13 +42,11 @@ for (const a of ACCOUNTS) {
     if (error) throw error;
     console.log(`exists  ${a.email} (password refreshed)`);
   }
-  await db.query(
-    `insert into science.app_user (auth_provider, auth_subject, role, is_synthetic) values ('supabase', $1, $2, true)
-     on conflict (auth_provider, auth_subject) do update set role = excluded.role, is_synthetic = true`, [user.id, a.role]);
-  await db.query(
-    `insert into game.player_profile (user_id, handle)
-     select id, $2 from science.app_user where auth_provider = 'supabase' and auth_subject = $1
-     on conflict (user_id) do nothing`, [user.id, a.handle]);
+  sql.push(`insert into science.app_user (auth_provider, auth_subject, role, is_synthetic) values ('supabase', ${q(user.id)}, ${q(a.role)}, true)
+  on conflict (auth_provider, auth_subject) do update set role = excluded.role, is_synthetic = true;`);
+  sql.push(`insert into game.player_profile (user_id, handle)
+  select id, ${q(a.handle)} from science.app_user where auth_provider = 'supabase' and auth_subject = ${q(user.id)}
+  on conflict (user_id) do nothing;`);
 }
-await db.end();
-console.log('synthetic accounts ready');
+writeFileSync('synthetic_roles.sql', sql.join('\n') + '\n');
+console.log('synthetic accounts ready; roles written to synthetic_roles.sql');

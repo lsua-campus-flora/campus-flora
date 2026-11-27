@@ -2,3 +2,4 @@ node_modules/
 tests-e2e/*.png
 .env
 .env.*
+synthetic_roles.sql

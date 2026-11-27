@@ -39,5 +39,7 @@ jobs:
         run: bash scripts/db-migrate.sh
       - name: Load synthetic trees (idempotent)
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -X -f supabase/seed/synthetic_trees.sql
-      - name: Create synthetic test accounts
+      - name: Create synthetic test accounts (Supabase Auth admin API)
         run: node scripts/create-synthetic-users.mjs
+      - name: Assign synthetic roles and nicknames
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -X -1 -f synthetic_roles.sql
