@@ -1,3 +1,4 @@
+set search_path = public, extensions;
 -- Campus Flora — migration 003: API functions implementing contract v1.
 -- Every client call goes through these SECURITY DEFINER functions; they validate,
 -- enforce roles, write audit context and return JSON in the contract shape.
@@ -22,7 +23,7 @@ language sql stable as $$ select nullif(auth.uid()::text, '') $$;
 -- Real student registration is disabled at the identity provider; only accounts an
 -- admin created can reach this function.
 create function science.me() returns science.app_user
-language plpgsql security definer set search_path = science, game, public as $$
+language plpgsql security definer set search_path = science, game, public, extensions as $$
 declare u science.app_user; sub text := science.auth_subject();
 begin
   if sub is null then perform science.fail('not_authenticated', 'Sign in required'); end if;
@@ -40,7 +41,7 @@ begin
 end $$;
 
 create function science.require_reviewer() returns science.app_user
-language plpgsql security definer set search_path = science, public as $$
+language plpgsql security definer set search_path = science, public, extensions as $$
 declare u science.app_user := science.me();
 begin
   if u.role not in ('reviewer','admin') then perform science.fail('forbidden', 'Reviewer role required'); end if;
@@ -48,7 +49,7 @@ begin
 end $$;
 
 create function science.pt(p jsonb) returns geometry
-language plpgsql immutable as $$
+language plpgsql immutable set search_path = science, public, extensions as $$
 begin
   if p is null or jsonb_typeof(p->'lat') <> 'number' or jsonb_typeof(p->'lon') <> 'number'
      or abs((p->>'lat')::numeric) > 90 or abs((p->>'lon')::numeric) > 180 then
@@ -58,13 +59,13 @@ begin
 end $$;
 
 create function science.current_season() returns game.season
-language sql stable security definer set search_path = game as $$
+language sql stable security definer set search_path = game, extensions as $$
   select * from game.season where current_date between starts_on and ends_on order by starts_on desc limit 1
 $$;
 
 -- Size class is computed from accepted (non-rejected) measurements; never typed, never a gate.
 create function science.tree_size_class(p_tree uuid, p_sapling_max_dbh_cm numeric default 2.5) returns text
-language sql stable security definer set search_path = science as $$
+language sql stable security definer set search_path = science, extensions as $$
   with d as (
     select max(case when variable = 'dbh' then value when variable = 'circumference' then value / pi() end) as max_dbh,
            (array_agg(value order by measured_at desc) filter (where variable = 'total_height'))[1] as height
@@ -79,20 +80,20 @@ language sql stable security definer set search_path = science as $$
 $$;
 
 create function science.vocab_ok(p_vocabulary text, p_code text, p_version text) returns boolean
-language sql stable security definer set search_path = science as $$
+language sql stable security definer set search_path = science, extensions as $$
   select exists (select 1 from science.vocab_term where vocabulary = p_vocabulary and code = p_code and version = p_version and active)
 $$;
 
 -- Supabase seam: object key of an uploaded photo owned by the current subject, or null.
 create function science.uploaded_object_key(p_upload_id uuid) returns text
-language sql stable security definer set search_path = storage, public as $$
+language sql stable security definer set search_path = storage, public, extensions as $$
   select name from storage.objects
   where bucket_id = 'photos' and name like science.auth_subject() || '/' || p_upload_id::text || '.%'
   limit 1
 $$;
 
 create function game.evaluate_badges(p_user uuid, p_season uuid) returns void
-language plpgsql security definer set search_path = game, public as $$
+language plpgsql security definer set search_path = game, public, extensions as $$
 declare d game.achievement_definition; n int;
 begin
   for d in select * from game.achievement_definition where active loop
@@ -107,7 +108,7 @@ end $$;
 
 -- Award XP once per (user, reason, source); returns the contract's points_awarded item or null.
 create function game.award(p_user uuid, p_reason text, p_source_table text, p_source uuid) returns jsonb
-language plpgsql security definer set search_path = game, science, public as $$
+language plpgsql security definer set search_path = game, science, public, extensions as $$
 declare s game.season := science.current_season(); amt int; lid bigint;
 begin
   if s.id is null then return null; end if;
@@ -123,7 +124,7 @@ begin
 end $$;
 
 create function game.reverse_awards(p_source uuid, p_note text) returns void
-language plpgsql security definer set search_path = game as $$
+language plpgsql security definer set search_path = game, extensions as $$
 begin
   insert into game.points_ledger (user_id, season_id, amount, reason, source_table, source_id, rule_version, reverses_id, note, created_by)
   select l.user_id, l.season_id, -l.amount, 'reversal', l.source_table, l.source_id, l.rule_version, l.id, p_note,
@@ -135,7 +136,7 @@ end $$;
 
 -- ---------------------------------------------------------------- nearby_trees
 create function public.nearby_trees(req jsonb) returns jsonb
-language plpgsql stable security definer set search_path = science, public as $$
+language plpgsql stable security definer set search_path = science, public, extensions as $$
 declare me science.app_user := science.me(); pos geometry := science.pt(req->'position');
         acc numeric := (req->>'accuracy_m')::numeric; res jsonb;
 begin
@@ -174,7 +175,7 @@ end $$;
 
 -- ---------------------------------------------------------------- submit_observation
 create function science.observation_response(o science.observation, p_replayed boolean) returns jsonb
-language sql stable security definer set search_path = science as $$
+language sql stable security definer set search_path = science, extensions as $$
   select jsonb_strip_nulls(jsonb_build_object(
     'subject_kind', o.subject_kind, 'observation_id', o.id, 'observation_code', o.observation_code,
     'server_received_at', to_char(o.server_received_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
@@ -187,7 +188,7 @@ language sql stable security definer set search_path = science as $$
 $$;
 
 create function public.submit_observation(req jsonb) returns jsonb
-language plpgsql security definer set search_path = science, game, public as $$
+language plpgsql security definer set search_path = science, game, public, extensions as $$
 declare me science.app_user := science.me();
         o science.observation; existing science.observation;
         kind text := req->>'subject_kind'; vv text := req->>'vocab_version';
@@ -292,7 +293,7 @@ end $$;
 
 -- ---------------------------------------------------------------- create_tree_candidate
 create function public.create_tree_candidate(req jsonb) returns jsonb
-language plpgsql security definer set search_path = science, public as $$
+language plpgsql security definer set search_path = science, public, extensions as $$
 declare me science.app_user := science.me(); o science.observation; t science.tree; d science.discovery_event; task uuid;
 begin
   select * into o from science.observation where id = (req->>'observation_id')::uuid and observer_id = me.id;
@@ -326,7 +327,7 @@ end $$;
 -- Service-side recorder used by the Pl@ntNet proxy (Edge Function) and by the
 -- development mock. Never callable by clients directly.
 create function science.record_ai_identification(p_observation uuid, p_service text, p_model text, p_candidates jsonb, p_photo_ids uuid[], p_actor uuid)
-returns jsonb language plpgsql security definer set search_path = science, public as $$
+returns jsonb language plpgsql security definer set search_path = science, public, extensions as $$
 declare i science.identification; used int;
 begin
   select count(*) into used from science.identification where source_type = 'ai_service' and created_at::date = current_date;
@@ -347,7 +348,7 @@ revoke execute on function science.record_ai_identification(uuid, text, text, js
 
 -- Development only: deterministic mock suggestions so the review flow works before Pl@ntNet.
 create function public.request_identification_mock(req jsonb) returns jsonb
-language plpgsql security definer set search_path = science, public as $$
+language plpgsql security definer set search_path = science, public, extensions as $$
 declare me science.app_user := science.me(); o science.observation;
 begin
   select * into o from science.observation where id = (req->>'observation_id')::uuid and observer_id = me.id;
@@ -360,7 +361,7 @@ end $$;
 
 -- ---------------------------------------------------------------- review_action
 create function science.upsert_taxon(p jsonb) returns uuid
-language plpgsql security definer set search_path = science as $$
+language plpgsql security definer set search_path = science, extensions as $$
 declare tid uuid;
 begin
   insert into science.taxon (scientific_name, authorship, rank, family, genus, gbif_key, source)
@@ -371,7 +372,7 @@ begin
 end $$;
 
 create function public.review_action(req jsonb) returns jsonb
-language plpgsql security definer set search_path = science, game, public as $$
+language plpgsql security definer set search_path = science, game, public, extensions as $$
 declare rv science.app_user := science.require_reviewer();
         task science.review_task; act text := req->>'action'; why text := req->>'rationale';
         o science.observation; t science.tree; s science.tree; r science.tree; d science.discovery_event;
@@ -522,7 +523,7 @@ end $$;
 
 -- ---------------------------------------------------------------- game reads
 create function public.leaderboard(req jsonb) returns jsonb
-language plpgsql stable security definer set search_path = game, science, public as $$
+language plpgsql stable security definer set search_path = game, science, public, extensions as $$
 declare me science.app_user := science.me(); s game.season;
 begin
   select * into s from game.season where code = req->>'season_code';
@@ -537,7 +538,7 @@ begin
 end $$;
 
 create function public.set_player_profile(req jsonb) returns jsonb
-language plpgsql security definer set search_path = game, science, public as $$
+language plpgsql security definer set search_path = game, science, public, extensions as $$
 declare me science.app_user := science.me(); h text := req->>'handle'; p game.player_profile;
 begin
   if h is null or h !~ '^[A-Za-z0-9_-]{3,24}$' then perform science.fail('invalid_input', 'Nickname: 3–24 letters, digits, _ or -'); end if;
@@ -551,7 +552,7 @@ begin
 end $$;
 
 create function public.my_progress(req jsonb default '{}'::jsonb) returns jsonb
-language plpgsql stable security definer set search_path = game, science, public as $$
+language plpgsql stable security definer set search_path = game, science, public, extensions as $$
 declare me science.app_user := science.me(); s game.season := science.current_season();
 begin
   return jsonb_build_object(
@@ -568,7 +569,7 @@ end $$;
 
 -- ---------------------------------------------------------------- map + review queue (UI reads)
 create function public.map_trees() returns jsonb
-language plpgsql stable security definer set search_path = science, public as $$
+language plpgsql stable security definer set search_path = science, public, extensions as $$
 declare me science.app_user := science.me();
 begin
   return coalesce((select jsonb_agg(jsonb_build_object(
@@ -580,7 +581,7 @@ begin
 end $$;
 
 create function public.review_queue() returns jsonb
-language plpgsql stable security definer set search_path = science, public as $$
+language plpgsql stable security definer set search_path = science, public, extensions as $$
 declare rv science.app_user := science.require_reviewer();
 begin
   return coalesce((select jsonb_agg(jsonb_build_object(

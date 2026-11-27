@@ -9,8 +9,12 @@
 --   * clients reach data only through SECURITY DEFINER functions (migration 0003);
 --     tables have RLS enabled with no client policies (deny by default)
 
-create extension if not exists postgis;
-create extension if not exists pgcrypto;
+-- Supabase convention: extensions live in their own schema (keeps hundreds of PostGIS
+-- functions out of the public API).
+create schema if not exists extensions;
+create extension if not exists postgis with schema extensions;
+create extension if not exists pgcrypto with schema extensions;
+set search_path = public, extensions;
 
 create schema if not exists science;
 create schema if not exists game;
@@ -357,7 +361,7 @@ create view game.leaderboard as
 
 -- ---------------------------------------------------------------- append-only guards + audit
 create function science.audit_row() returns trigger
-language plpgsql security definer set search_path = science, public as $$
+language plpgsql security definer set search_path = science, public, extensions as $$
 begin
   insert into science.audit_event (table_name, row_id, action, actor_id, before, after)
   values (tg_table_schema || '.' || tg_table_name,

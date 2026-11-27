@@ -1,4 +1,5 @@
 -- SYNTHETIC staging seed (generated). Not real campus trees. Never load into production.
+set search_path = public, extensions;
 insert into science.taxon (scientific_name, rank, source) values
 ('Quercus virginiana', 'species', 'synthetic fixture'),
 ('Lagerstroemia indica', 'species', 'synthetic fixture'),

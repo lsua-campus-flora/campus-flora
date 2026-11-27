@@ -49,6 +49,7 @@ const taxa = [...new Map(trees.filter((t) => t.accepted_name).map((t) => [`${t.a
 // Merged trees reference their survivor, so insert survivors first.
 const ordered = [...treeRows.filter((r) => !r.includes("'merged'")), ...treeRows.filter((r) => r.includes("'merged'"))];
 writeFileSync(join(root, 'supabase/seed/synthetic_trees.sql'), `-- SYNTHETIC staging seed (generated). Not real campus trees. Never load into production.
+set search_path = public, extensions;
 insert into science.taxon (scientific_name, rank, source) values
 ${taxa.join(',\n')}
 on conflict do nothing;

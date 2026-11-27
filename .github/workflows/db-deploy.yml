@@ -1,0 +1,41 @@
+name: dev-database-deploy
+# Applies migrations to the DEVELOPMENT Supabase project, loads synthetic trees and
+# creates synthetic test accounts. Manual only. Secrets live in GitHub settings
+# (never in the repository or chat):
+#   DATABASE_URL               Supabase "Session pooler" connection string (IPv4)
+#   SUPABASE_URL               https://<project-ref>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY  service_role key (server-side only)
+#   TEST_USER_PASSWORD         password for the synthetic test accounts (12+ chars)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type DEV to confirm this targets the development project with synthetic data only
+        required: true
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: ${{ github.event.inputs.confirm == 'DEV' }}
+    runs-on: ubuntu-latest
+    environment: development
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get install -y -q postgresql-client
+      - run: npm install --no-audit --no-fund
+      - name: Unit, contract and local database tests must pass first
+        run: npm test
+      - name: Apply migrations
+        run: bash scripts/db-migrate.sh
+      - name: Load synthetic trees (idempotent)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -X -f supabase/seed/synthetic_trees.sql
+      - name: Create synthetic test accounts
+        run: node scripts/create-synthetic-users.mjs

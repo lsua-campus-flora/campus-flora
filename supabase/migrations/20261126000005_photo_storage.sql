@@ -1,3 +1,4 @@
+set search_path = public, extensions;
 -- Campus Flora — migration 005: private photo storage (Supabase Storage).
 -- Originals are private. Uploads go to <auth uid>/<upload_id>.<ext>; nobody can
 -- overwrite or delete them through the API. Reading is allowed for: the uploader,
@@ -10,7 +11,7 @@ on conflict (id) do update set public = false, file_size_limit = excluded.file_s
   allowed_mime_types = excluded.allowed_mime_types;
 
 create function science.can_view_photo(p_name text) returns boolean
-language sql stable security definer set search_path = science, public as $$
+language sql stable security definer set search_path = science, public, extensions as $$
   select split_part(p_name, '/', 1) = science.auth_subject()
       or exists (select 1 from science.app_user u where u.auth_provider = 'supabase' and u.auth_subject = science.auth_subject()
                  and u.role in ('reviewer','admin') and u.deactivated_at is null)
