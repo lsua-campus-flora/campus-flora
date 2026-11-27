@@ -109,6 +109,7 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
         accepted_rank: r.tree.accepted_rank ?? null,
         common_name: r.tree.common_name ?? null,
         thumbnail_url: photoUrlFor(r.tree.photo_upload_id) ?? null,
+        thumbnail_key: null,
         score_components: { distance: Math.round(r.distanceScore * 1000) / 1000 }
       }))
     };
@@ -172,7 +173,9 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
     science.observations.set(id, record);
     audit('insert', `observation/${id}`, user.id, { subject_kind: req.subject_kind });
 
-    const res = { subject_kind: req.subject_kind, observation_id: id, server_received_at: record.server_received_at, match_status, tree_code, review_task_id, replayed: false };
+    const observation_code = `LSUA-O-${String(science.observations.size).padStart(6, '0')}`;
+    record.observation_code = observation_code;
+    const res = { subject_kind: req.subject_kind, observation_id: id, observation_code, server_received_at: record.server_received_at, match_status, tree_code, review_task_id, replayed: false };
     if (flags.length) res.flags = flags;
     science.bySubmission.set(req.client_submission_id, res);
     check('submit_observation', 'response', res);
@@ -387,6 +390,28 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
     return res;
   }
 
+  function mapTrees(userId) {
+    requireUser(userId);
+    return [...science.trees.values()]
+      .filter((t) => t.visibility === 'public' && !['merged', 'removed', 'archived'].includes(t.lifecycle_status))
+      .map((t) => ({ tree_code: t.tree_code, lat: t.position.lat, lon: t.position.lon, position_uncertainty_m: t.position_uncertainty_m,
+        lifecycle_status: t.lifecycle_status, accepted_name: t.accepted_name ?? null, growth_form: t.growth_form }));
+  }
+
+  function reviewQueue(userId) {
+    const rv = requireReviewer(userId);
+    return [...science.reviewTasks.values()].filter((t) => t.status !== 'resolved').map((t) => {
+      const obs = science.observations.get(t.target_id) ?? (science.discoveries.get(t.target_id) && science.observations.get(science.discoveries.get(t.target_id).observation_id))
+        ?? (science.identifications.get(t.target_id) && science.observations.get(science.identifications.get(t.target_id).observation_id));
+      return {
+        id: t.id, task_type: t.task_type, reason: t.reason, target_id: t.target_id, own_submission: t.submitter_id === rv.id,
+        observation_code: obs?.observation_code ?? null, tree_code: obs?.tree_code ?? science.discoveries.get(t.target_id)?.tree_code ?? null,
+        photo_urls: (obs?.request.photos ?? []).map((p) => photoUrlFor(p.upload_id)).filter(Boolean),
+        ai_candidates: science.identifications.get(t.target_id)?.candidates ?? null
+      };
+    });
+  }
+
   function exportOccurrencesCsv() {
     // Darwin Core-style export of non-tree plant occurrences (D-30). Values are
     // neutralised against spreadsheet formula injection (lesson from S-3).
@@ -403,7 +428,9 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
   }
 
   return {
-    nearbyTrees, submitObservation, createTreeCandidate, requestIdentification, reviewAction, leaderboard, setPlayerProfile, myProgress, exportOccurrencesCsv,
+    mode: 'mock',
+    nearbyTrees, submitObservation, createTreeCandidate, requestIdentification, reviewAction, leaderboard, setPlayerProfile, myProgress,
+    mapTrees, reviewQueue, exportOccurrencesCsv,
     // read-only views for tests
     _science: science, _game: game
   };

@@ -5,6 +5,7 @@
 
 import { createMockApi, mockPlantNetAdapter, ApiError } from '../../src/api/mock.js';
 import { createDevAuth } from '../../src/auth/adapter.js';
+import { createSupabaseApi, createSupabaseAuth } from '../../src/api/supabase-api.js';
 import { dbhFromCircumference, clinometerHeight, pitchFromBeta, rangeFlags, BREAST_HEIGHT_M } from '../../src/lib/measure.js';
 
 const APP_VERSION = '0.1.0-dev';
@@ -43,8 +44,17 @@ function seg(options, current, onPick, labelFn = (o) => o.replace(/_/g, ' ')) {
     h('button', { type: 'button', 'aria-pressed': String(o === current), onclick: () => onPick(o) }, labelFn(o))));
 }
 let auth, session;
-const photoUrls = new Map(); // upload_id -> local object URL (staging has no photo storage yet)
+const photoUrls = new Map(); // upload_id -> local object URL (preview before/without upload)
+const photoBlobs = new Map(); // upload_id -> Blob, uploaded to private storage on save
 const userId = () => session?.app_user_id;
+async function acall(fn) {
+  try { return await fn(); } catch (e) {
+    if (e instanceof ApiError) { toast(e.message); return null; }
+    toast(`Error: ${e.message}`);
+    console.error(e);
+    return null;
+  }
+}
 function call(fn) {
   try { return fn(); } catch (e) {
     if (e instanceof ApiError) { toast(e.message); return null; } // expected refusal, shown to the user
@@ -63,6 +73,19 @@ async function boot() {
     fetch(`${FIXTURES}dev-boundary.geojson`).then((r) => r.json())
   ]);
   vocab = v;
+  const cfg = await fetch('config.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => go(b.dataset.route)));
+  if (cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase && !location.search.includes('mock=1')) {
+    // Cloud test database (synthetic accounts only).
+    const client = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: true } });
+    api = createSupabaseApi(client);
+    auth = createSupabaseAuth(client);
+    document.querySelector('.dev-banner').textContent = 'DEV · synthetic test accounts · cloud test database';
+    document.querySelector('.dev-user').replaceChildren(h('button', { type: 'button', class: 'chip', 'data-test': 'sign-out', onclick: async () => { await auth.signOut(); session = null; showSignIn(); } }, 'Sign out'));
+    session = await auth.getSession();
+    window.__campusFlora = { api };
+    return session ? go(location.hash.slice(1) || 'record') : showSignIn();
+  }
   const users = [
     { id: 'u-student-1', role: 'student', handle: 'mossy_owl', leaderboard_visibility: 'campus' },
     { id: 'u-student-2', role: 'student', handle: 'cypress-kid', leaderboard_visibility: 'campus' },
@@ -75,8 +98,20 @@ async function boot() {
   session = await auth.signIn(sel.value);
   sel.addEventListener('change', async () => { session = await auth.signIn(sel.value); go(location.hash.slice(1) || 'record'); });
   window.__campusFlora = { api }; // dev/test hook only
-  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => go(b.dataset.route)));
   go(location.hash.slice(1) || 'record');
+}
+
+function showSignIn() {
+  const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'test account email', 'aria-label': 'Email' });
+  const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: 'password', 'aria-label': 'Password' });
+  render(
+    h('h2', {}, 'Sign in (test accounts)'),
+    h('p', { class: 'muted' }, 'This development build uses synthetic test accounts only. Student sign-in is not enabled.'),
+    h('div', { class: 'card stack' }, h('label', { class: 'field' }, 'Email', email), h('label', { class: 'field' }, 'Password', pw),
+      h('button', { type: 'button', class: 'primary', 'data-test': 'sign-in', onclick: async () => {
+        const s = await acall(() => auth.signIn({ email: email.value.trim(), password: pw.value }));
+        if (s) { session = s; pw.value = ''; go('record'); }
+      } }, 'Sign in')));
 }
 
 const routes = { map: showMap, record: startRecord, review: showReview, ranks: showRanks, check: showPhoneCheck };
@@ -226,6 +261,7 @@ async function addPhotoBlob(blob, mime) {
   const upload_id = uuid();
   const url = URL.createObjectURL(blob);
   photoUrls.set(upload_id, url);
+  photoBlobs.set(upload_id, blob);
   draft.photos.push({ upload_id, organ: draft.organ, sha256: await sha256Hex(blob), mime_type: mime, url, blob });
   updateChips();
 }
@@ -391,8 +427,8 @@ function onSave() {
     h('p', { class: 'muted' }, 'One tap. Identification comes next.'));
 }
 
-function recognitionSheet() {
-  const res = call(() => api.nearbyTrees(userId(), { position: draft.treePos, accuracy_m: draft.fix.accuracy_m }));
+async function recognitionSheet() {
+  const res = await acall(() => api.nearbyTrees(userId(), { position: draft.treePos, accuracy_m: draft.fix.accuracy_m }));
   if (!res) return;
   const shown = res.candidates.map((c) => c.tree_code);
   const choose = (choice, code) => { draft.match = { choice, candidates_shown: shown, ...(code ? { chosen_tree_code: code } : {}) }; submit(); };
@@ -416,7 +452,7 @@ function recognitionSheet() {
     h('p', { class: 'muted' }, 'Trees are never merged automatically. "Not sure" goes to a reviewer.'));
 }
 
-function submit() {
+async function submit() {
   const base = {
     subject_kind: draft.kind,
     client_submission_id: uuid(),
@@ -433,11 +469,13 @@ function submit() {
   const req = draft.kind === 'tree'
     ? { ...base, match: draft.match, ...(draft.measurements.length ? { measurements: draft.measurements } : {}) }
     : { ...base, establishment_origin_claim: draft.origin, occurrence: { growth_habit: draft.occurrence.growth_habit } };
-  const res = call(() => api.submitObservation(userId(), req));
-  if (!res) return;
+  if (ui.save) { ui.save.disabled = true; ui.save.textContent = 'Saving…'; }
+  closeSheet();
+  const res = await acall(() => api.submitObservation(userId(), req, photoBlobs));
+  if (!res) { if (ui.save) { ui.save.disabled = false; ui.save.textContent = 'Save & identify'; } return; }
   let created = null;
-  if (res.match_status === 'provisional_new') created = call(() => api.createTreeCandidate(userId(), { observation_id: res.observation_id, growth_form: draft.growthForm }));
-  const ident = call(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: base.photos.slice(0, 5).map((p) => p.upload_id) }, mockPlantNetAdapter));
+  if (res.match_status === 'provisional_new') created = await acall(() => api.createTreeCandidate(userId(), { observation_id: res.observation_id, growth_form: draft.growthForm }));
+  const ident = await acall(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: base.photos.slice(0, 5).map((p) => p.upload_id) }, mockPlantNetAdapter));
   stopCamera();
   document.body.classList.remove('camera-mode');
   showResult(res, created, ident);
@@ -445,9 +483,9 @@ function submit() {
 
 function showResult(res, created, ident) {
   const lines = res.subject_kind === 'plant_occurrence'
-    ? ['Plant sighting saved.']
+    ? ['Plant sighting saved.', `Observation ${res.observation_code}`]
     : created
-      ? [`New tree ${created.tree_code} saved as provisional.`, 'It becomes active, and the discovery counts, only after a reviewer confirms it.']
+      ? [`New tree ${created.tree_code} saved as provisional.`, 'It becomes active, and the discovery counts, only after a reviewer confirms it.', `Observation ${res.observation_code}`]
       : res.match_status === 'linked_by_student' ? [`Observation added to ${res.tree_code}.`] : ['Saved. A reviewer will decide which tree this is.'];
   render(
     h('h2', {}, 'Saved'),
@@ -461,8 +499,9 @@ function showResult(res, created, ident) {
 }
 
 // ---------- Review (reviewer role) ----------
-function showReview() {
-  const tasks = [...api._science.reviewTasks.values()].filter((t) => t.status !== 'resolved');
+async function showReview() {
+  render(h('p', { class: 'muted loading' }, 'Loading review queue…'));
+  const tasks = (await acall(() => api.reviewQueue(userId()))) ?? [];
   const actionsFor = (t) => ({
     match: t.reason === 'Confirm new tree' ? ['confirm_new_tree', 'reject_observation'] : ['reject_observation'],
     discovery: ['verify_discovery', 'reject_discovery'],
@@ -474,31 +513,34 @@ function showReview() {
     tasks.map((t) => {
       const why = h('textarea', { rows: 2, placeholder: 'Reason (required)', 'aria-label': 'Reason' });
       return h('div', { class: 'card stack', 'data-task': t.task_type },
-        h('div', {}, h('strong', {}, t.task_type), ' · ', t.reason),
+        h('div', {}, h('strong', {}, t.task_type), ' · ', t.reason, t.tree_code ? ` · ${t.tree_code}` : '', t.observation_code ? ` · ${t.observation_code}` : ''),
         why,
-        h('div', { class: 'row' }, actionsFor(t).map((a) => h('button', { type: 'button', onclick: () => {
+        t.photo_urls?.length ? h('div', { class: 'thumbs' }, t.photo_urls.slice(0, 4).map((u) => h('img', { src: u, alt: 'Submitted photo' }))) : null,
+        t.ai_candidates ? h('div', { class: 'muted' }, 'AI suggestion: ', h('i', {}, t.ai_candidates[0]?.scientific_name ?? '—')) : null,
+        t.own_submission ? h('div', { class: 'muted' }, 'Your own submission: another reviewer must decide.') : null,
+        h('div', { class: 'row' }, actionsFor(t).map((a) => h('button', { type: 'button', disabled: t.own_submission, onclick: async () => {
           const req = { action: a, review_task_id: t.id, rationale: why.value.trim() };
           if (a.endsWith('_identification')) req.identification_id = t.target_id;
           if (req.rationale.length < 3) return toast('Add a reason first');
-          const r = call(() => api.reviewAction(userId(), req));
+          const r = await acall(() => api.reviewAction(userId(), req));
           if (r) { toast(`Done${r.points_awarded ? ` · +${r.points_awarded[0].amount} XP to ${r.points_awarded[0].handle}` : ''}`); showReview(); }
         } }, a.replace(/_/g, ' ')))));
     }));
 }
 
 // ---------- Ranks ----------
-function showRanks() {
-  const lb = call(() => api.leaderboard(userId(), { season_code: '2027SP', scope: 'campus' }));
+async function showRanks() {
+  const me = await acall(() => api.myProgress(userId()));
+  const lb = await acall(() => api.leaderboard(userId(), { season_code: me?.season_code ?? '2027SP', scope: 'campus' }));
   if (!lb) return;
-  const me = call(() => api.myProgress(userId()));
   const nick = h('input', { type: 'text', value: me?.handle ?? '', 'aria-label': 'Nickname', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
   render(
     me ? h('div', { class: 'card stack', 'data-test': 'my-progress' },
       h('div', { class: 'row' }, h('strong', {}, me.handle), h('span', { class: 'muted' }, `${me.points} XP · ${me.badges.length} badge(s)${me.pending_claims ? ` · ${me.pending_claims} claim(s) waiting for review` : ''}`)),
       me.badges.length ? h('div', { class: 'seg' }, me.badges.map((b) => h('span', { class: 'badge-pill' }, b.name))) : null,
       h('label', { class: 'field' }, 'Public nickname (no real names)', nick),
-      h('button', { type: 'button', onclick: () => { const r = call(() => api.setPlayerProfile(userId(), { handle: nick.value.trim() })); if (r) { toast(`Nickname set: ${r.handle}`); showRanks(); } } }, 'Save nickname')) : null,
-    h('h2', {}, 'Spring 2027 (synthetic)'),
+      h('button', { type: 'button', onclick: async () => { const r = await acall(() => api.setPlayerProfile(userId(), { handle: nick.value.trim() })); if (r) { toast(`Nickname set: ${r.handle}`); showRanks(); } } }, 'Save nickname')) : null,
+    h('h2', {}, `Season ${lb.season_code} (synthetic)`),
     h('p', { class: 'muted' }, 'Official XP comes only from records a reviewer has verified. Duplicate claims are reversed.'),
     lb.entries.length
       ? h('table', { class: 'lb' }, h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Player'), h('th', {}, 'XP'))),
@@ -568,17 +610,18 @@ function showPhoneCheck() {
 }
 
 // ---------- Map ----------
-function showMap() {
+async function showMap() {
   const el = h('div', { id: 'map' });
   render(h('h2', {}, 'Registered trees (synthetic)'), el, h('p', { class: 'muted' }, 'Circles show position uncertainty. Dashed = provisional. The map shows trees, never people.'));
   if (!window.L) return toast('Map library not loaded');
-  const trees = [...api._science.trees.values()].filter((t) => t.visibility !== 'hidden' && !['merged', 'removed', 'archived'].includes(t.lifecycle_status));
+  const trees = (await acall(() => api.mapTrees(userId()))) ?? [];
   const map = L.map(el).setView([31.24, -92.45], 17);
+  if (trees.length) map.fitBounds(trees.map((t) => [t.lat, t.lon]), { maxZoom: 19, padding: [30, 30] });
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, attribution: '© OpenStreetMap contributors' }).addTo(map);
   for (const t of trees) {
-    const c = L.circle([t.position.lat, t.position.lon], { radius: t.position_uncertainty_m, weight: 2, dashArray: t.lifecycle_status === 'provisional' ? '4 4' : null }).addTo(map);
+    const c = L.circle([t.lat, t.lon], { radius: t.position_uncertainty_m, weight: 2, dashArray: t.lifecycle_status === 'provisional' ? '4 4' : null }).addTo(map);
     const label = document.createElement('div');
-    label.append(h('strong', {}, t.tree_code), h('br'), t.common_name ?? t.accepted_name ?? 'Unidentified');
+    label.append(h('strong', {}, t.tree_code), h('br'), t.accepted_name ?? 'Unidentified', t.size_class ? ` · ${t.size_class}` : '');
     c.bindPopup(label);
   }
 }

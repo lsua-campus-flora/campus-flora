@@ -6,53 +6,150 @@
   "$defs": {
     "request": {
       "type": "object",
-      "required": ["position", "accuracy_m"],
+      "required": [
+        "position",
+        "accuracy_m"
+      ],
       "additionalProperties": false,
       "properties": {
-        "position": { "$ref": "common.schema.json#/$defs/point" },
-        "accuracy_m": { "$ref": "common.schema.json#/$defs/accuracyM" }
+        "position": {
+          "$ref": "common.schema.json#/$defs/point"
+        },
+        "accuracy_m": {
+          "$ref": "common.schema.json#/$defs/accuracyM"
+        }
       }
     },
     "candidate": {
       "type": "object",
-      "required": ["tree_code", "rank", "distance_m", "combined_uncertainty_m", "lifecycle_status", "growth_form", "accepted_name", "accepted_rank", "score_components"],
+      "required": [
+        "tree_code",
+        "rank",
+        "distance_m",
+        "combined_uncertainty_m",
+        "lifecycle_status",
+        "growth_form",
+        "accepted_name",
+        "accepted_rank",
+        "score_components"
+      ],
       "additionalProperties": false,
       "properties": {
-        "tree_code": { "$ref": "common.schema.json#/$defs/treeCode" },
-        "rank": { "type": "integer", "minimum": 1 },
-        "distance_m": { "type": "number", "minimum": 0 },
-        "combined_uncertainty_m": { "type": "number", "exclusiveMinimum": 0 },
-        "lifecycle_status": { "$ref": "common.schema.json#/$defs/lifecycleStatus" },
-        "growth_form": { "$ref": "common.schema.json#/$defs/vocabCode" },
-        "accepted_name": { "type": ["string", "null"], "maxLength": 200 },
-        "accepted_rank": { "anyOf": [{ "$ref": "common.schema.json#/$defs/taxonRank" }, { "type": "null" }] },
-        "common_name": { "type": ["string", "null"], "maxLength": 200 },
-        "thumbnail_url": { "type": ["string", "null"], "format": "uri" },
+        "tree_code": {
+          "$ref": "common.schema.json#/$defs/treeCode"
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "distance_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "combined_uncertainty_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "lifecycle_status": {
+          "$ref": "common.schema.json#/$defs/lifecycleStatus"
+        },
+        "growth_form": {
+          "$ref": "common.schema.json#/$defs/vocabCode"
+        },
+        "accepted_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "accepted_rank": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/taxonRank"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "common_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "thumbnail_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
         "score_components": {
           "type": "object",
           "description": "Each signal separately, 0–1. Missing signals are omitted, never guessed.",
           "additionalProperties": false,
-          "required": ["distance"],
+          "required": [
+            "distance"
+          ],
           "properties": {
-            "distance": { "type": "number", "minimum": 0, "maximum": 1 },
-            "growth_form": { "type": "number", "minimum": 0, "maximum": 1 },
-            "taxon": { "type": "number", "minimum": 0, "maximum": 1 },
-            "tag": { "type": "number", "minimum": 0, "maximum": 1 }
+            "distance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "growth_form": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "taxon": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "tag": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
           }
+        },
+        "thumbnail_key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200,
+          "description": "Private storage key of the tree's representative photo; the client requests a short-lived signed URL."
         }
       }
     },
     "response": {
       "type": "object",
-      "required": ["algorithm_version", "search_radius_m", "candidates"],
+      "required": [
+        "algorithm_version",
+        "search_radius_m",
+        "candidates"
+      ],
       "additionalProperties": false,
       "properties": {
-        "algorithm_version": { "type": "string", "pattern": "^nearby-v[0-9]+\\.[0-9]+$" },
-        "search_radius_m": { "type": "number", "exclusiveMinimum": 0 },
+        "algorithm_version": {
+          "type": "string",
+          "pattern": "^nearby-v[0-9]+\\.[0-9]+$"
+        },
+        "search_radius_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "candidates": {
           "type": "array",
           "maxItems": 25,
-          "items": { "$ref": "#/$defs/candidate" }
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
         }
       }
     }

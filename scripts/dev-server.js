@@ -11,11 +11,11 @@ const allowed = ['web', 'src', 'fixtures', 'index.html'];
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.geojson': 'application/geo+json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const csp = [
   "default-src 'self'",
-  "img-src 'self' data: blob: https://tile.openstreetmap.org",
+  "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.supabase.co",
   "media-src 'self' blob:",
   "script-src 'self'",
   "style-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' https://*.supabase.co",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'"

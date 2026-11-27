@@ -27,6 +27,7 @@ page.on('console', (m) => {
   problems.push(`console: ${t}`);
 });
 
+page.on('response', (r) => { if (r.status() === 404 && !/openstreetmap/.test(r.url())) problems.push(`404: ${r.url()}`); });
 const results = [];
 const step = async (name, fn) => {
   try { await fn(); results.push(`PASS ${name}`); } catch (e) { results.push(`FAIL ${name}: ${e.message.slice(0, 600)}`); process.exitCode = 1; }
@@ -87,11 +88,8 @@ try {
 
   await step('students cannot review', async () => {
     await page.click('.tab[data-route="review"]');
-    if (process.env.DEBUG_E2E) console.log('REVIEW PAGE:', (await page.textContent('main')).slice(0, 600));
-    const card = page.locator('[data-task="match"]').filter({ hasText: 'Confirm new tree' });
-    await card.locator('textarea').fill('Looks new to me');
-    await card.getByRole('button', { name: 'confirm new tree' }).click();
     await page.waitForFunction(() => document.getElementById('toast').textContent.includes('Reviewer role'));
+    assert.equal(await page.locator('[data-task]').count(), 0, 'no tasks shown to a student');
   });
 
   await step('reviewer confirms tree, verifies discovery, XP appears on leaderboard', async () => {

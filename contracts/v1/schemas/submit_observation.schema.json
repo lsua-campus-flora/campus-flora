@@ -460,6 +460,11 @@
               "low_accuracy"
             ]
           }
+        },
+        "observation_code": {
+          "type": "string",
+          "pattern": "^LSUA-O-[0-9]{6,}$",
+          "description": "Unique, human-readable observation ID for every record, trees and other plants alike (Darwin Core occurrenceID for plant occurrences)."
         }
       },
       "allOf": [

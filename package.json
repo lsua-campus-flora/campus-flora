@@ -2,7 +2,7 @@
   "name": "campus-flora",
   "version": "0.1.0",
   "private": true,
-  "description": "LSUA Campus Flora \u2014 tree inventory and Tree Treasure Hunt (development build, synthetic data only)",
+  "description": "LSUA Campus Flora — tree inventory and Tree Treasure Hunt (development build, synthetic data only)",
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
@@ -13,12 +13,14 @@
   "devDependencies": {
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
+    "pg": "^8.23.1",
     "playwright": "^1.49.0"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
     "leaflet": "^1.9.4"
   }
 }
