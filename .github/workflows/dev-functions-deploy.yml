@@ -41,11 +41,11 @@ jobs:
       - name: Store function secrets in Supabase (values never printed)
         run: |
           PUBLISHABLE=$(node -p "require('./web/config.json').supabaseAnonKey")
-          supabase secrets set --project-ref "$PROJECT_REF" \
+          supabase secrets set --project-ref "$PROJECT_REF" --yes \
             "PLANTNET_API_KEY=$PLANTNET_API_KEY" "CF_SERVICE_KEY=$SERVICE_KEY" "CF_PUBLISHABLE_KEY=$PUBLISHABLE" \
             "ALLOWED_ORIGINS=https://lsua-campus-flora.github.io,http://localhost:8787" > /dev/null
       - name: Deploy identify
-        run: supabase functions deploy identify --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+        run: supabase functions deploy identify --project-ref "$PROJECT_REF" --no-verify-jwt --use-api --yes
       - name: Smoke test (no session must be refused; CORS must allow staging)
         run: |
           url="https://$PROJECT_REF.supabase.co/functions/v1/identify"
