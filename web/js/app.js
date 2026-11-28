@@ -255,6 +255,26 @@ async function openCamera(kind) {
   }
 }
 
+// Review / correct the organ label of a photo already taken, or remove it, before saving.
+function editPhoto(p) {
+  const list = draft.kind === 'tree' ? TREE_ORGANS : PLANT_ORGANS;
+  const chips = h('div', { class: 'organs' });
+  const paint = () => chips.replaceChildren(...list.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(o === p.organ),
+    onclick: () => { p.organ = o; paint(); updateChips(); } }, label(o))));
+  paint();
+  openSheet('What does this photo show?',
+    h('img', { class: 'photo-preview', src: p.url, alt: 'Photo being labelled' }),
+    h('div', { class: 'muted' }, 'Pl@ntNet uses this label. Pick the part that fills most of the photo.'),
+    chips,
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'primary', 'data-test': 'photo-done', onclick: closeSheet }, 'Done'),
+      h('button', { type: 'button', class: 'danger', 'data-test': 'photo-remove', onclick: () => {
+        draft.photos = draft.photos.filter((x) => x !== p);
+        URL.revokeObjectURL(p.url); photoUrls.delete(p.upload_id); photoBlobs.delete(p.upload_id);
+        closeSheet(); updateChips();
+      } }, 'Remove photo')));
+}
+
 function renderOrgans() {
   const list = draft.kind === 'tree' ? TREE_ORGANS : PLANT_ORGANS;
   ui.organs.replaceChildren(...list.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(o === draft.organ), onclick: () => { draft.organ = o; renderOrgans(); } }, label(o))));
@@ -268,7 +288,8 @@ function updateChips() {
   ui.pin.textContent = !f ? 'Plant pin: —' : draft.treePosMethod === 'map_adjusted' ? 'Plant pin: placed ✓' : 'Plant pin: at you (tap to place)';
   ui.pin.classList.toggle('placed', draft.treePosMethod === 'map_adjusted');
   ui.count.textContent = `${draft.photos.length} photo${draft.photos.length === 1 ? '' : 's'}`;
-  ui.thumbs.replaceChildren(...draft.photos.slice(-4).map((p) => h('img', { src: p.url, alt: label(p.organ) })));
+  ui.thumbs.replaceChildren(...draft.photos.map((p, i) => h('button', { type: 'button', class: 'thumb', 'data-test': 'thumb', 'aria-label': `Photo ${i + 1}: ${label(p.organ)}. Tap to change label`, onclick: () => editPhoto(p) },
+    h('img', { src: p.url, alt: '' }), h('span', { class: 'thumb-label' }, label(p.organ)))));
   ui.measures.replaceChildren(...draft.measurements.map((m) => h('div', { class: `mchip ${m.method === 'phone_clinometer_tangent' ? 'experimental' : 'standard'}` },
     `${label(m.variable)} ${m.value} ${m.unit_of_measure} · ${m.method === 'phone_clinometer_tangent' ? 'experimental estimate' : 'tape, standard method'}`)));
 }

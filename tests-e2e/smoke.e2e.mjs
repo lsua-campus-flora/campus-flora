@@ -53,6 +53,12 @@ try {
   await step('shutter captures a real camera frame; tape DBH shows as standard method', async () => {
     await page.click('.shutter');
     await page.waitForFunction(() => document.querySelectorAll('.thumbs.strip img').length === 1);
+    // correct the organ label of a photo already taken
+    assert.match(await page.textContent('[data-test="thumb"]'), /Whole tree/i);
+    await page.click('[data-test="thumb"]');
+    await page.click('.sheet .organs .chip:has-text("Leaf")');
+    await page.click('[data-test="photo-done"]');
+    assert.match(await page.textContent('[data-test="thumb"]'), /leaf/i);
     await page.click('[data-tool="dbh"]');
     await page.fill('.sheet input[placeholder="cm"]', '182');
     await page.click('[data-test="add-trunk"]');

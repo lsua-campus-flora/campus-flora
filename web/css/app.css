@@ -144,3 +144,10 @@ button.link { border: 0; background: none; color: var(--leaf); text-decoration: 
 .dev-user { flex-direction: row; align-items: center; }
 .candidates { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; }
 .candidate i { font-size: 1.05em; }
+.thumbs { flex-wrap: nowrap; overflow-x: auto; }
+.thumb { position: relative; padding: 0; border: 0; background: none; flex: 0 0 auto; min-width: 48px; min-height: 48px; }
+.thumb img { display: block; }
+.thumb-label { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.72); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 4px; border-radius: 0 0 8px 8px; text-align: center; }
+.photo-preview { width: 100%; max-height: 40vh; object-fit: contain; border-radius: 8px; }
+button.danger { border-color: #9b2c2c; color: #9b2c2c; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; }
