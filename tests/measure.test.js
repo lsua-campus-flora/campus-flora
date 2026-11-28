@@ -92,3 +92,20 @@ test('camera pitch is roll-invariant and continuous through the iOS gamma flip',
   assert.equal(s.pitch, 10.1); assert.equal(s.n, 5);
   assert.equal(steadyPitch([1, 2]), null);
 });
+
+test('Pl@ntNet response maps to contract candidates, with genus fallback', async () => {
+  const { toCandidates, plantnetOrgan } = await import('../supabase/functions/identify/plantnet.js');
+  const { loadContract } = await import('../src/api/contract-node.js');
+  const sp = (name, genus, score) => ({ score, species: { scientificNameWithoutAuthor: name, scientificNameAuthorship: 'L.',
+    genus: { scientificNameWithoutAuthor: genus }, family: { scientificNameWithoutAuthor: 'Magnoliaceae' }, commonNames: ['southern magnolia'] }, gbif: { id: 3153780 } });
+  const strong = toCandidates({ results: [sp('Magnolia grandiflora', 'Magnolia', 0.81), sp('Magnolia virginiana', 'Magnolia', 0.05)] });
+  assert.equal(strong.length, 2); assert.equal(strong[0].rank, 'species'); assert.equal(strong[0].gbif_key, '3153780');
+  const weak = toCandidates({ results: [sp('Magnolia grandiflora', 'Magnolia', 0.31), sp('Magnolia virginiana', 'Magnolia', 0.29), sp('Ilex opaca', 'Ilex', 0.1)] });
+  assert.deepEqual(weak[0], { scientific_name: 'Magnolia', rank: 'genus', score: 0.6, family: 'Magnoliaceae' });
+  assert.deepEqual(toCandidates({ results: [] }), []);
+  assert.equal(plantnetOrgan('trunk_at_1_37m'), 'bark'); assert.equal(plantnetOrgan('whole_tree'), 'auto');
+  const { validate } = loadContract();
+  const resp = { identification_id: '5f0c1a2b-1111-4111-8111-111111111111', label: 'AI suggestion', status: 'proposed', source_type: 'ai_service',
+    ai_service: 'plantnet', ai_model_version: 'all:2026-11-01', candidates: weak, attribution: 'Identification suggestions: Pl@ntNet (my.plantnet.org)', quota_remaining_today: 3 };
+  validate('request_identification', 'response', resp);
+});

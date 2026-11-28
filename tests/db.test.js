@@ -228,3 +228,28 @@ test('the anonymous role cannot execute any API function', { skip }, async () =>
   await assert.rejects(client.query("select public.map_trees()"), /permission denied/);
   await client.query('rollback');
 });
+
+test('Pl@ntNet path: only the owner can target, only the server can record, limits hold', { skip }, async () => {
+  const req = await treeSubmission(STUDENT_1);
+  const res = await rpc(STUDENT_1, 'submit_observation', req);
+  const pid = req.photos[0].upload_id;
+  await assert.rejects(rpc(STUDENT_2, 'ai_identification_targets', { observation_id: res.observation_id }), /not_found/);
+  const t = await rpc(STUDENT_1, 'ai_identification_targets', { observation_id: res.observation_id, photo_upload_ids: [pid] });
+  assert.equal(t.photos.length, 1); assert.equal(t.photos[0].object_key, `${STUDENT_1}/${pid}.jpg`);
+  const rec = { observation_id: res.observation_id, actor_id: t.actor_id, photo_ids: [pid], ai_service: 'plantnet', ai_model_version: 'all:test',
+    candidates: [{ scientific_name: 'Magnolia grandiflora', rank: 'species', score: 0.81, family: 'Magnoliaceae', genus: 'Magnolia' }] };
+  // A student cannot forge an AI record.
+  await assert.rejects(rpc(STUDENT_1, 'record_ai_identification_service', rec), /permission denied/);
+  const asServer = async (r) => {
+    await client.query('begin');
+    try { await client.query('set local role service_role'); const q = await client.query('select public.record_ai_identification_service($1::jsonb) as r', [JSON.stringify(r)]); await client.query('commit'); return q.rows[0].r; }
+    catch (e) { await client.query('rollback'); throw e; }
+  };
+  await assert.rejects(asServer({ ...rec, actor_id: (await rpc(STUDENT_2, 'ai_identification_targets', { observation_id: (await rpc(STUDENT_2, 'submit_observation', await treeSubmission(STUDENT_2))).observation_id })).actor_id }), /not_found/);
+  await assert.rejects(asServer({ ...rec, photo_ids: [randomUUID()] }), /invalid_input/);
+  const out = await asServer(rec);
+  validate('request_identification', 'response', out);
+  assert.equal(out.status, 'proposed'); assert.equal(out.ai_service, 'plantnet');
+  await asServer(rec); await asServer(rec);
+  await assert.rejects(rpc(STUDENT_1, 'ai_identification_targets', { observation_id: res.observation_id }), /rate_limited/);
+});

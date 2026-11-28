@@ -1,0 +1,6 @@
+# Only what the CLI needs to deploy Edge Functions to the development project.
+project_id = "campus-flora-dev"
+
+[functions.identify]
+# The function verifies the user's session itself (works with Supabase's new JWT signing keys).
+verify_jwt = false

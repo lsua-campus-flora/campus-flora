@@ -61,7 +61,15 @@ export function createSupabaseApi(client) {
 
     createTreeCandidate: (_u, req) => rpc('create_tree_candidate', req),
     // Development: mock suggestions recorded server-side; Pl@ntNet proxy replaces this later.
-    requestIdentification: (_u, req) => rpc('request_identification_mock', req),
+    // Real Pl@ntNet through the 'identify' Edge Function (keys stay server-side).
+    async requestIdentification(_u, req) {
+      const { data, error } = await client.functions.invoke('identify', { body: req });
+      if (!error) return data;
+      let body = null;
+      try { body = await error.context?.json?.(); } catch { /* not JSON */ }
+      if (body?.error?.code) throw new ApiError(body.error.code, body.error.message);
+      throw new ApiError('service_unavailable', 'Identification service unavailable; a reviewer will identify it');
+    },
     reviewAction: (_u, req) => rpc('review_action', req),
     leaderboard: (_u, req) => rpc('leaderboard', req),
     setPlayerProfile: (_u, req) => rpc('set_player_profile', req),

@@ -500,13 +500,22 @@ async function submit() {
   if (!res) { if (ui.save) { ui.save.disabled = false; ui.save.textContent = 'Save & identify'; } return; }
   let created = null;
   if (res.match_status === 'provisional_new') created = await acall(() => api.createTreeCandidate(userId(), { observation_id: res.observation_id, growth_form: draft.growthForm }));
-  const ident = await acall(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: base.photos.slice(0, 5).map((p) => p.upload_id) }, mockPlantNetAdapter));
+  if (ui.save) ui.save.textContent = 'Identifying…';
+  let identError = null;
+  const ident = await Promise.resolve().then(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: base.photos.slice(0, 5).map((p) => p.upload_id) }, mockPlantNetAdapter))
+    .catch((e) => { identError = e instanceof ApiError ? e.message : 'Identification service unavailable'; return null; });
   stopCamera();
   document.body.classList.remove('camera-mode');
-  showResult(res, created, ident);
+  showResult(res, created, ident, identError);
 }
 
-function showResult(res, created, ident) {
+function candidateLine(c, i) {
+  const what = c.rank === 'genus' ? `genus ${c.scientific_name}` : null;
+  return h('div', {}, `${i + 1}. `, h('i', {}, c.scientific_name), what ? ' (genus level)' : '',
+    c.common_names?.length ? ` · ${c.common_names[0]}` : '', ` (${c.family ?? c.rank}) · score ${c.score.toFixed(2)}`);
+}
+
+function showResult(res, created, ident, identError = null) {
   const lines = res.subject_kind === 'plant_occurrence'
     ? ['Plant sighting saved.', `Observation ${res.observation_code}`]
     : created
@@ -518,8 +527,12 @@ function showResult(res, created, ident) {
       res.flags?.length ? h('div', { class: 'muted' }, `Flags for review: ${res.flags.join(', ')}`) : null),
     ident ? h('div', { class: 'card stack', 'data-test': 'ai-result' },
       h('div', {}, h('span', { class: 'badge ai' }, ident.label), ' not verified: a reviewer will check it'),
-      ident.candidates.map((c, i) => h('div', {}, `${i + 1}. `, h('i', {}, c.scientific_name), ` (${c.family ?? c.rank}) · score ${c.score.toFixed(2)}`)),
-      h('div', { class: 'muted' }, ident.attribution)) : null,
+      ident.candidates.length ? ident.candidates.map(candidateLine)
+        : h('div', {}, 'No match found. A sharp close-up of one leaf, plus bark or a flower, usually helps.'),
+      ident.candidates.length && ident.candidates[0].score < 0.3 ? h('div', { class: 'muted' }, 'Low scores: the suggestion is uncertain.') : null,
+      h('div', { class: 'muted' }, 'Scores rank the suggestions; they are not probabilities.'),
+      h('div', { class: 'muted' }, ident.attribution))
+      : h('div', { class: 'card stack', 'data-test': 'ai-result' }, h('div', {}, `No AI suggestion: ${identError ?? 'service unavailable'}. Your record is saved and a reviewer will identify it.`)),
     h('button', { type: 'button', class: 'primary', onclick: startRecord, style: 'margin-top:12px' }, 'Record another'));
 }
 

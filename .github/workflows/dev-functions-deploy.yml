@@ -1,0 +1,55 @@
+name: dev-functions-deploy
+# Deploys Supabase Edge Functions (currently: identify -> Pl@ntNet) to the DEVELOPMENT
+# project and stores their server-side secrets there. Manual, main only, typed DEV.
+# GitHub 'development' environment secrets used:
+#   SUPABASE_ACCESS_TOKEN      personal access token for the Supabase CLI (deploy only)
+#   PLANTNET_API_KEY           Pl@ntNet private key (copied into a Supabase function secret)
+#   SUPABASE_SERVICE_ROLE_KEY  server key (copied into a Supabase function secret)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type DEV to deploy functions to the development project
+        required: true
+permissions:
+  contents: read
+env:
+  PROJECT_REF: vsrlnggoozdqaixufaqe
+jobs:
+  deploy:
+    if: ${{ github.event.inputs.confirm == 'DEV' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: development
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PLANTNET_API_KEY: ${{ secrets.PLANTNET_API_KEY }}
+      SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Required secrets present
+        run: |
+          for v in SUPABASE_ACCESS_TOKEN PLANTNET_API_KEY SERVICE_KEY; do
+            test -n "${!v}" || { echo "missing secret: $v" >&2; exit 1; }
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund && npm test
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Store function secrets in Supabase (values never printed)
+        run: |
+          PUBLISHABLE=$(node -p "require('./web/config.json').supabaseAnonKey")
+          supabase secrets set --project-ref "$PROJECT_REF" \
+            "PLANTNET_API_KEY=$PLANTNET_API_KEY" "CF_SERVICE_KEY=$SERVICE_KEY" "CF_PUBLISHABLE_KEY=$PUBLISHABLE" \
+            "ALLOWED_ORIGINS=https://lsua-campus-flora.github.io,http://localhost:8787" > /dev/null
+      - name: Deploy identify
+        run: supabase functions deploy identify --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+      - name: Smoke test (no session must be refused; CORS must allow staging)
+        run: |
+          url="https://$PROJECT_REF.supabase.co/functions/v1/identify"
+          sleep 5
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url" -H 'Content-Type: application/json' -d '{}')
+          echo "unauthenticated POST -> $code"; test "$code" = 401
+          curl -s -D - -o /dev/null -X OPTIONS "$url" -H 'Origin: https://lsua-campus-flora.github.io' | tr -d '\r' | grep -i '^access-control-allow-origin: https://lsua-campus-flora.github.io$'
