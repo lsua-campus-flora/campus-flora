@@ -78,3 +78,17 @@ test('size class is computed, never a gate (D-27 revision)', () => {
   assert.equal(sizeClass({ maxDbhCm: 4 }, 5), 'sapling', 'cutoff is a parameter');
   assert.equal(sizeClass({}), 'unknown');
 });
+
+test('camera pitch is roll-invariant and continuous through the iOS gamma flip', async () => {
+  const { cameraPitch, steadyPitch } = await import('../src/lib/measure.js');
+  assert.equal(cameraPitch(90, 0), 0);
+  assert.ok(Math.abs(cameraPitch(135, 0) - 45) < 1e-6);
+  // same 45° upward aim with the phone rolled 60° sideways: old beta-90 formula would say 45°, wrong roll handling elsewhere
+  assert.ok(Math.abs(cameraPitch(135, 60) - Math.asin(Math.cos(Math.PI / 4) * 0.5) * 180 / Math.PI) < 1e-6);
+  // real iPhone samples either side of the flip (beta 92.29/gamma -89.99 then 87.74/89.02): both ~0°, no 4.5° jump
+  assert.ok(Math.abs(cameraPitch(92.285, -89.994)) < 0.1);
+  assert.ok(Math.abs(cameraPitch(87.736, 89.023)) < 0.1);
+  const s = steadyPitch([10, 10.2, 9.9, 30, 10.1]);
+  assert.equal(s.pitch, 10.1); assert.equal(s.n, 5);
+  assert.equal(steadyPitch([1, 2]), null);
+});

@@ -133,11 +133,33 @@ export function clinometerHeight({
  * when the phone is held upright in portrait, camera facing the tree.
  * beta = 90 means upright → pitch 0. Returns null when unusable.
  */
-export function pitchFromBeta(beta) {
+export function pitchFromBeta(beta, gamma = 0) {
+  return cameraPitch(beta, gamma);
+}
+
+/**
+ * Elevation of the rear camera's line of sight above the horizon, in degrees,
+ * from DeviceOrientation beta/gamma. Uses the full rotation, so it is the same
+ * in portrait, landscape or with the phone rolled sideways, and has no jump at
+ * beta = 90 where iOS flips gamma between -90 and +90 (seen on a real iPhone).
+ * Rear camera = device -z; its world vertical component is -cos(beta)cos(gamma).
+ */
+export function cameraPitch(beta, gamma = 0) {
   if (typeof beta !== 'number' || !Number.isFinite(beta)) return null;
-  const pitch = beta - 90;
+  const g = typeof gamma === 'number' && Number.isFinite(gamma) ? gamma : 0;
+  const r = Math.PI / 180;
+  const pitch = Math.asin(Math.max(-1, Math.min(1, -Math.cos(beta * r) * Math.cos(g * r)))) / r;
   if (pitch <= -89 || pitch >= 89) return null;
-  return pitch;
+  return Math.round(pitch * 1e6) / 1e6 + 0; // +0 normalises -0
+}
+
+/** Median of the recent readings: steadier than the single reading at the moment of the tap. */
+export function steadyPitch(readings) {
+  const v = readings.filter((x) => typeof x === 'number').sort((a, b) => a - b);
+  if (v.length < 3) return null;
+  const m = v[Math.floor(v.length / 2)];
+  const spread = v[v.length - 1] - v[0];
+  return { pitch: m, spread_deg: Math.round(spread * 100) / 100, n: v.length };
 }
 
 /**

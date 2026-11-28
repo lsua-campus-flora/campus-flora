@@ -6,7 +6,10 @@
 import { createMockApi, mockPlantNetAdapter, ApiError } from '../../src/api/mock.js';
 import { createDevAuth } from '../../src/auth/adapter.js';
 import { createSupabaseApi, createSupabaseAuth } from '../../src/api/supabase-api.js';
-import { dbhFromCircumference, clinometerHeight, pitchFromBeta, rangeFlags, BREAST_HEIGHT_M } from '../../src/lib/measure.js';
+import { dbhFromCircumference, clinometerHeight, cameraPitch, steadyPitch, rangeFlags, BREAST_HEIGHT_M } from '../../src/lib/measure.js';
+const CAMERA_CONSTRAINTS = { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } };
+const STEADY_WINDOW_MS = 400; // readings before the tap; the tap itself jolts the phone
+const MAX_SPREAD_DEG = 3;
 
 const APP_VERSION = '0.1.0-dev';
 const FIXTURES = '../fixtures/synthetic/'; // relative to web/index.html, works locally and on Pages
@@ -169,7 +172,7 @@ function startRecord() {
   draft = {
     kind: null, fix: null, treePos: null, treePosMethod: 'same_as_observer', match: null, growthForm: 'single_stem',
     organ: null, photos: [], traits: {}, measurements: [], occurrence: { growth_habit: null }, origin: 'unknown',
-    clino: { on: false, pitch: null, base: null, top: null }
+    clino: { on: false, pitch: null, base: null, top: null, recent: [], spread: {} }
   };
   document.body.classList.remove('camera-mode');
   render(
@@ -245,7 +248,7 @@ async function openCamera(kind) {
 
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('no camera API');
-    cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false });
+    cam.stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA_CONSTRAINTS, audio: false });
     video.srcObject = cam.stream;
   } catch {
     video.hidden = true; noCam.hidden = false;
@@ -385,7 +388,11 @@ function openLocationSheet() {
 
 // ----- height: camera clinometer (experimental) -----
 function onOrient(e) {
-  draft.clino.pitch = pitchFromBeta(e.beta);
+  const c = draft.clino;
+  c.pitch = cameraPitch(e.beta, e.gamma);
+  const now = performance.now();
+  c.recent.push({ t: now, p: c.pitch });
+  while (c.recent.length && now - c.recent[0].t > STEADY_WINDOW_MS) c.recent.shift();
   if (ui.reticle) ui.reticle.lastChild.textContent = draft.clino.pitch == null ? '—' : `${draft.clino.pitch.toFixed(1)}°`;
 }
 async function toggleClinometer() {
@@ -397,26 +404,30 @@ async function toggleClinometer() {
     }
   } catch { /* not iOS */ }
   window.addEventListener('deviceorientation', onOrient);
-  c.on = true; c.base = null; c.top = null; ui.reticle.hidden = false;
+  c.on = true; c.base = null; c.top = null; c.recent = []; c.spread = {}; ui.reticle.hidden = false;
   const baseline = num('m');
   const method = { v: 'taped' };
   const angles = h('div', { class: 'muted', text: 'Base: —  ·  Top: —' });
   const show = () => { angles.textContent = `Base: ${c.base ?? '—'}°  ·  Top: ${c.top ?? '—'}°`; };
-  const grab = (which) => { if (c.pitch == null) return toast('No tilt reading on this device'); c[which] = +c.pitch.toFixed(1); show(); };
+  const grab = (which) => {
+    const s = steadyPitch(c.recent.map((r) => r.p));
+    if (!s) return toast(c.pitch == null ? 'No tilt reading on this device' : 'Hold the phone still for a moment, then tap again');
+    if (s.spread_deg > MAX_SPREAD_DEG) return toast(`Phone moving (${s.spread_deg.toFixed(1)}°): brace it and tap again`);
+    c[which] = +s.pitch.toFixed(1); c.spread[which] = s.spread_deg; show();
+  };
   const manual = num('m');
   const mSeg = h('div');
   const draw = () => mSeg.replaceChildren(seg(['taped', 'paced'], method.v, (x) => { method.v = x; draw(); }));
   draw();
   openSheet('Height',
     h('div', { class: 'badge estimate' }, 'Experimental estimate: phone tilt is not yet calibrated or field-validated'),
-    screen.orientation && screen.orientation.angle % 180 !== 0 ? h('div', { class: 'gps-warning' }, 'Turn the phone upright (portrait). Tilt readings assume portrait.') : null,
     h('p', { class: 'muted' }, 'Aim the crosshair at the trunk base, tap Base; at the highest point, tap Top.'),
     h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => grab('base') }, 'Base'), h('button', { type: 'button', onclick: () => grab('top') }, 'Top')), angles,
     h('label', { class: 'field' }, 'Horizontal distance to trunk (m)', baseline), mSeg,
     h('button', { type: 'button', class: 'primary', onclick: () => {
       const r = call(() => clinometerHeight({ angleTopDeg: c.top, angleBaseDeg: c.base, baselineM: Number(baseline.value), baselineMethod: method.v, angleSigmaDeg: 2, baselineSigmaM: method.v === 'paced' ? 0.5 : 0.1 }));
       if (!r) return;
-      draft.measurements.push({ variable: 'total_height', value: r.value, unit_of_measure: 'm', method: r.method, raw_inputs: { ...r.raw_inputs, angle_sigma_source: 'assumed_default_not_calibrated', calibration_id: null } });
+      draft.measurements.push({ variable: 'total_height', value: r.value, unit_of_measure: 'm', method: r.method, raw_inputs: { ...r.raw_inputs, angle_sigma_source: 'assumed_default_not_calibrated', calibration_id: null, pitch_formula: 'asin(-cos(beta)cos(gamma))', steady_window_ms: STEADY_WINDOW_MS, angle_spread_deg: { ...c.spread } } });
       toast(`Height ≈ ${r.value} m (experimental; ±${r.uncertainty} m assumes 2° sensor error, not calibrated)`);
       closeSheet(); updateChips();
     } }, 'Save estimate'),
@@ -572,12 +583,14 @@ function showPhoneCheck() {
   set('orientation', screen.orientation ? `${screen.orientation.type} (${screen.orientation.angle}°)` : 'unknown');
   const onTilt = (e) => {
     samples.push({ t: Math.round(performance.now()), beta: e.beta, gamma: e.gamma });
-    const p = pitchFromBeta(e.beta);
-    set('tilt', `beta ${e.beta?.toFixed(1)}°, gamma ${e.gamma?.toFixed(1)}°, pitch ${p == null ? '—' : p.toFixed(1) + '°'} · ${samples.length} readings`);
+    const p = cameraPitch(e.beta, e.gamma);
+    const recent = samples.slice(-60).map((x) => cameraPitch(x.beta, x.gamma));
+    const st = steadyPitch(recent);
+    set('tilt', `camera aim ${p == null ? '—' : p.toFixed(1) + '°'} (beta ${e.beta?.toFixed(1)}°, gamma ${e.gamma?.toFixed(1)}°) · last-second spread ${st ? st.spread_deg.toFixed(2) + '°' : '—'} · ${samples.length} readings`);
   };
   const testCamera = async () => {
     try {
-      const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      const st = await navigator.mediaDevices.getUserMedia({ video: CAMERA_CONSTRAINTS, audio: false });
       const s0 = st.getVideoTracks()[0].getSettings();
       set('camera', `OK ${s0.width}×${s0.height} ${s0.facingMode ?? ''}`.trim());
       st.getTracks().forEach((t) => t.stop());
