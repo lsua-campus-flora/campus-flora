@@ -19,4 +19,10 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
+      - name: Public-domain plant photo for the Pl@ntNet check (Wikimedia Commons; synthetic fallback)
+        run: |
+          url=$(curl -s -A 'campus-flora-ci' 'https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrsearch=Magnolia%20grandiflora%20leaves%20filetype:bitmap&gsrlimit=5&prop=imageinfo&iiprop=url&iiurlwidth=1024' \
+                | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const p=Object.values(JSON.parse(d).query?.pages??{}).map(x=>x.imageinfo?.[0]?.thumburl).find(u=>/\.jpe?g$/i.test(u??''));console.log(p??'')})")
+          if [ -n "$url" ] && curl -sfL -A 'campus-flora-ci' -o plant.jpg "$url"; then echo "using $url"; else convert -size 800x800 plasma:green-darkgreen plant.jpg; echo "using synthetic image"; fi
+          echo "LIVE_TEST_IMAGE=$PWD/plant.jpg" >> "$GITHUB_ENV"
       - run: node tests-live/live.mjs

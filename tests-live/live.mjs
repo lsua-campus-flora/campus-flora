@@ -164,5 +164,29 @@ await check('plant occurrences keep a unique observation code and no Tree ID', a
   assert.equal(r.tree_code, null);
 });
 
+await check('Pl@ntNet: real identification via the server; students cannot forge AI records', async () => {
+  const img = process.env.LIVE_TEST_IMAGE ? readFileSync(process.env.LIVE_TEST_IMAGE) : null;
+  if (!img) throw new Error('LIVE_TEST_IMAGE not set');
+  const id = randomUUID();
+  const up = await s2.c.storage.from('photos').upload(`${s2.uid}/${id}.jpg`, img, { contentType: 'image/jpeg' });
+  if (up.error) throw up.error;
+  const p = { upload_id: id, organ: 'leaf', sha256: createHash('sha256').update(img).digest('hex'), mime_type: 'image/jpeg' };
+  const pos = spot();
+  const r = await rpc(s2.c, 'submit_observation', {
+    subject_kind: 'plant_occurrence', client_submission_id: randomUUID(), device_captured_at: new Date().toISOString(),
+    observer_position: pos, observer_accuracy_m: 6, position_source: 'gps', tree_position: pos, tree_position_method: 'same_as_observer',
+    establishment_origin_claim: 'planted', occurrence: { growth_habit: 'shrub' }, photos: [p],
+    vocab_version: 'v1-draft', device: { model: 'live-test', os_version: 'ci', app_version: 'live' }
+  });
+  const anon = await client().functions.invoke('identify', { body: { observation_id: r.observation_id } });
+  assert.ok(anon.error, 'anonymous identify must be refused');
+  await refused(rpc(s2.c, 'record_ai_identification_service', { observation_id: r.observation_id }), /permission denied/);
+  const { data, error } = await s2.c.functions.invoke('identify', { body: { observation_id: r.observation_id, photo_upload_ids: [id] } });
+  if (error) throw new Error(`identify failed: ${JSON.stringify(await error.context?.json?.().catch(() => null))}`);
+  validate('request_identification', 'response', data);
+  assert.equal(data.ai_service, 'plantnet'); assert.equal(data.status, 'proposed');
+  console.log(`  Pl@ntNet ${data.ai_model_version}: ${data.candidates.slice(0, 3).map((c) => `${c.scientific_name} ${c.score}`).join('; ') || 'no match'}`);
+});
+
 console.log(results.join('\n'));
 console.log(process.exitCode ? 'LIVE CHECKS FAILED' : 'ALL LIVE CHECKS PASSED');
