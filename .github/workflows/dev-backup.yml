@@ -7,7 +7,8 @@ name: dev-backup
 # SUPABASE_SERVICE_ROLE_KEY, BACKUP_PASSPHRASE (owner-held; required to decrypt).
 on:
   workflow_dispatch:
-  # A daily schedule is added once BACKUP_PASSPHRASE exists and the first manual run passes.
+  schedule:
+    - cron: '17 8 * * *'   # daily 02:17 US Central; first manual run passed 2026-11-28 (run 46188147825)
 permissions:
   contents: read
 jobs:
