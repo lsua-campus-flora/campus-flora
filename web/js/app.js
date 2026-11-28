@@ -502,17 +502,25 @@ async function submit() {
   if (res.match_status === 'provisional_new') created = await acall(() => api.createTreeCandidate(userId(), { observation_id: res.observation_id, growth_form: draft.growthForm }));
   if (ui.save) ui.save.textContent = 'Identifying…';
   let identError = null;
-  const ident = await Promise.resolve().then(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: base.photos.slice(0, 5).map((p) => p.upload_id) }, mockPlantNetAdapter))
+  // All photos of this one plant go together in a single Pl@ntNet request (max 5),
+  // diagnostic organs first so a leaf/bark/flower close-up is never crowded out.
+  const ORGAN_PRIORITY = ['leaf', 'flower', 'fruit', 'bark', 'trunk_at_1_37m', 'whole_tree', 'whole_plant', 'crown'];
+  const idPhotos = base.photos.filter((p) => ORGAN_PRIORITY.includes(p.organ))
+    .sort((a, b) => ORGAN_PRIORITY.indexOf(a.organ) - ORGAN_PRIORITY.indexOf(b.organ)).slice(0, 5);
+  const ident = !idPhotos.length ? null : await Promise.resolve().then(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: idPhotos.map((p) => p.upload_id) }, mockPlantNetAdapter))
     .catch((e) => { identError = e instanceof ApiError ? e.message : 'Identification service unavailable'; return null; });
   stopCamera();
   document.body.classList.remove('camera-mode');
+  if (!idPhotos.length) identError = 'no plant photos to identify';
+  if (ident) ident.basis_organs = idPhotos.map((p) => label(p.organ).toLowerCase());
   showResult(res, created, ident, identError);
 }
 
 function candidateLine(c, i) {
-  const what = c.rank === 'genus' ? `genus ${c.scientific_name}` : null;
-  return h('div', {}, `${i + 1}. `, h('i', {}, c.scientific_name), what ? ' (genus level)' : '',
-    c.common_names?.length ? ` · ${c.common_names[0]}` : '', ` (${c.family ?? c.rank}) · score ${c.score.toFixed(2)}`);
+  return h('li', { class: 'candidate' },
+    h('div', {}, h('i', {}, c.scientific_name), c.authorship && c.rank === 'species' ? ` ${c.authorship}` : '', c.rank === 'genus' ? ' (genus level)' : ''),
+    h('div', { class: 'muted' }, [c.common_names?.[0], c.family].filter(Boolean).join(' · ') || c.rank),
+    h('div', {}, `Pl@ntNet confidence score: ${c.score.toFixed(2)}`));
 }
 
 function showResult(res, created, ident, identError = null) {
@@ -526,11 +534,12 @@ function showResult(res, created, ident, identError = null) {
     h('div', { class: 'card stack', 'data-test': 'result' }, lines.map((l) => h('div', {}, l)),
       res.flags?.length ? h('div', { class: 'muted' }, `Flags for review: ${res.flags.join(', ')}`) : null),
     ident ? h('div', { class: 'card stack', 'data-test': 'ai-result' },
-      h('div', {}, h('span', { class: 'badge ai' }, ident.label), ' not verified: a reviewer will check it'),
-      ident.candidates.length ? ident.candidates.map(candidateLine)
+      h('div', {}, h('span', { class: 'badge ai' }, ident.label), ' ', h('strong', { 'data-test': 'ai-status' }, 'Status: UNVERIFIED')),
+      h('div', { class: 'muted' }, `Pl@ntNet answered using ${ident.basis_organs?.length ?? 'your'} photo${ident.basis_organs?.length === 1 ? '' : 's'} of this plant${ident.basis_organs?.length ? ` (${ident.basis_organs.join(', ')})` : ''}. A response is not an identification: it becomes one only when a reviewer confirms it.`),
+      ident.candidates.length ? h('ol', { class: 'candidates' }, ident.candidates.map(candidateLine))
         : h('div', {}, 'No match found. A sharp close-up of one leaf, plus bark or a flower, usually helps.'),
       ident.candidates.length && ident.candidates[0].score < 0.3 ? h('div', { class: 'muted' }, 'Low scores: the suggestion is uncertain.') : null,
-      h('div', { class: 'muted' }, 'Scores rank the suggestions; they are not probabilities.'),
+      h('div', { class: 'muted' }, 'Scores are Pl@ntNet\'s own ranking (0–1), not the probability that a name is correct.'),
       h('div', { class: 'muted' }, ident.attribution))
       : h('div', { class: 'card stack', 'data-test': 'ai-result' }, h('div', {}, `No AI suggestion: ${identError ?? 'service unavailable'}. Your record is saved and a reviewer will identify it.`)),
     h('button', { type: 'button', class: 'primary', onclick: startRecord, style: 'margin-top:12px' }, 'Record another'));

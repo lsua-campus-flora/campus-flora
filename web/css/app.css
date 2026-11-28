@@ -142,3 +142,5 @@ button.link { border: 0; background: none; color: var(--leaf); text-decoration: 
 .loading { padding: 24px 0; }
 .dev-user .who { font-size: .8rem; margin-right: 6px; opacity: .9; }
 .dev-user { flex-direction: row; align-items: center; }
+.candidates { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; }
+.candidate i { font-size: 1.05em; }

@@ -83,7 +83,10 @@ try {
   await step('AI suggestions are labelled as unverified', async () => {
     const txt = await page.textContent('[data-test="ai-result"]');
     assert.match(txt, /AI suggestion/);
-    assert.match(txt, /not verified/);
+    assert.match(txt, /Status: UNVERIFIED/);
+    assert.match(txt, /Pl@ntNet confidence score: 0\.\d\d/);
+    assert.match(txt, /not an identification/);
+    assert.ok(await page.$('[data-test="ai-result"] .candidate i'), 'scientific names in italics');
   });
 
   await step('students cannot review', async () => {
