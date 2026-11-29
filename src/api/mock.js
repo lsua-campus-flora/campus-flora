@@ -403,13 +403,21 @@ export function createMockApi({ seedTrees, vocab, boundary, users, now = () => n
     return [...science.reviewTasks.values()].filter((t) => t.status !== 'resolved').map((t) => {
       const obs = science.observations.get(t.target_id) ?? (science.discoveries.get(t.target_id) && science.observations.get(science.discoveries.get(t.target_id).observation_id))
         ?? (science.identifications.get(t.target_id) && science.observations.get(science.identifications.get(t.target_id).observation_id));
+      const ident = science.identifications.get(t.target_id);
+      const photos = obs?.request.photos ?? [];
       return {
         id: t.id, task_type: t.task_type, reason: t.reason, target_id: t.target_id, own_submission: t.submitter_id === rv.id,
+        step: { match: 1, identification: 2, discovery: 3 }[t.task_type] ?? 4,
         observation_code: obs?.observation_code ?? null, tree_code: obs?.tree_code ?? science.discoveries.get(t.target_id)?.tree_code ?? null,
-        photo_urls: (obs?.request.photos ?? []).map((p) => photoUrlFor(p.upload_id)).filter(Boolean),
-        ai_candidates: science.identifications.get(t.target_id)?.candidates ?? null
+        subject_kind: obs?.subject_kind ?? null, submitted_at: obs?.server_received_at ?? null,
+        submitter: obs ? game.profiles.get(obs.observer_id)?.handle ?? 'unknown' : 'unknown',
+        test_record: obs?.request.device?.app_version === 'live',
+        photos: photos.map((p) => ({ key: p.upload_id, organ: p.organ })),
+        photo_urls: photos.map((p) => photoUrlFor(p.upload_id) ?? null),
+        measurements: (obs?.request.measurements ?? []).map((m) => ({ variable: m.variable, value: m.value, unit: m.unit_of_measure, method: m.method, flags: [], uncertainty: m.raw_inputs?.uncertainty_m ?? null })),
+        ai_candidates: ident?.candidates ?? null, ai_service: ident?.ai_service ?? null, ai_model_version: ident?.ai_model_version ?? null
       };
-    });
+    }).sort((a, b) => String(b.submitted_at).localeCompare(String(a.submitted_at)) || a.step - b.step);
   }
 
   function exportOccurrencesCsv() {

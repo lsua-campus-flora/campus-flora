@@ -86,6 +86,11 @@ try {
     assert.match(await page.textContent('[data-test="result"]'), /New tree LSUA-T-0000\d\d saved as provisional/);
   });
 
+  await step('saved screen shows codes and measurements immediately', async () => {
+    assert.match(await page.textContent('[data-test="result"]'), /LSUA-T-\d{6}/);
+    assert.match(await page.textContent('[data-test="saved-measurements"]'), /Circumference 182 cm → DBH 57\.9 cm.*standard method/s);
+  });
+
   await step('AI suggestions are labelled as unverified', async () => {
     const txt = await page.textContent('[data-test="ai-result"]');
     assert.match(txt, /AI suggestion/);
@@ -104,12 +109,23 @@ try {
   await step('reviewer confirms tree, verifies discovery, XP appears on leaderboard', async () => {
     await page.selectOption('#dev-user', 'u-reviewer');
     await page.click('.tab[data-route="review"]');
-    let card = page.locator('[data-task="match"]').filter({ hasText: 'Confirm new tree' });
-    await card.locator('textarea').fill('No registered tree within 40 m in photos.');
-    await card.getByRole('button', { name: 'confirm new tree' }).click();
-    card = page.locator('[data-task="discovery"]');
+    // one card per record: photos with organ labels, measurements, numbered steps
+    let card = page.locator('.review-card').filter({ has: page.locator('[data-task="match"]') }).first();
+    assert.match(await card.textContent(), /by mossy_owl/);
+    assert.match(await card.locator('.mlist').textContent(), /DBH 57\.9 cm/);
+    assert.ok(await card.locator('.thumb-label').count() >= 1, 'organ labels on review photos');
+    // quick-reason chip fills the reason
+    await card.getByRole('button', { name: 'Photos clearly show it' }).click();
+    await card.getByRole('button', { name: 'Confirm new tree' }).click();
+    await page.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Done'));
+    card = page.locator('.review-card').filter({ has: page.locator('[data-task="identification"]') }).first();
+    await card.locator('textarea').fill('Leaf and bark match.');
+    await card.locator('[data-test="choose-candidate"]').first().click();
+    await page.waitForFunction(() => document.getElementById('toast').textContent.startsWith('Done'));
+    card = page.locator('.review-card').filter({ has: page.locator('[data-task="discovery"]') }).first();
     await card.locator('textarea').fill('First verified record.');
-    await card.getByRole('button', { name: 'verify discovery' }).click();
+    await card.getByRole('button', { name: 'Verify discovery' }).click();
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('XP'));
     await page.click('.tab[data-route="ranks"]');
     const txt = await page.textContent('table.lb');
     assert.match(txt, /mossy_owl\s*10/);

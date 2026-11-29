@@ -448,7 +448,7 @@ async function toggleClinometer() {
     h('button', { type: 'button', class: 'primary', onclick: () => {
       const r = call(() => clinometerHeight({ angleTopDeg: c.top, angleBaseDeg: c.base, baselineM: Number(baseline.value), baselineMethod: method.v, angleSigmaDeg: 2, baselineSigmaM: method.v === 'paced' ? 0.5 : 0.1 }));
       if (!r) return;
-      draft.measurements.push({ variable: 'total_height', value: r.value, unit_of_measure: 'm', method: r.method, raw_inputs: { ...r.raw_inputs, angle_sigma_source: 'assumed_default_not_calibrated', calibration_id: null, pitch_formula: 'asin(-cos(beta)cos(gamma))', steady_window_ms: STEADY_WINDOW_MS, angle_spread_deg: { ...c.spread } } });
+      draft.measurements.push({ variable: 'total_height', value: r.value, unit_of_measure: 'm', method: r.method, raw_inputs: { ...r.raw_inputs, uncertainty_m: r.uncertainty, angle_sigma_source: 'assumed_default_not_calibrated', calibration_id: null, pitch_formula: 'asin(-cos(beta)cos(gamma))', steady_window_ms: STEADY_WINDOW_MS, angle_spread_deg: { ...c.spread } } });
       toast(`Height ≈ ${r.value} m (experimental; ±${r.uncertainty} m assumes 2° sensor error, not calibrated)`);
       closeSheet(); updateChips();
     } }, 'Save estimate'),
@@ -521,7 +521,6 @@ async function submit() {
   if (!res) { if (ui.save) { ui.save.disabled = false; ui.save.textContent = 'Save & identify'; } return; }
   let created = null;
   if (res.match_status === 'provisional_new') created = await acall(() => api.createTreeCandidate(userId(), { observation_id: res.observation_id, growth_form: draft.growthForm }));
-  if (ui.save) ui.save.textContent = 'Identifying…';
   let identError = null;
   // All photos of this one plant go together in a single Pl@ntNet request (max 5),
   // diagnostic organs first so a leaf/bark/flower close-up is never crowded out.
@@ -536,10 +535,14 @@ async function submit() {
     return { ident: r, identError: err ? (err instanceof ApiError ? err.message : 'Identification service unavailable') : null,
              retryable: !!err && !(err instanceof ApiError && ['rate_limited', 'not_found', 'invalid_input', 'forbidden'].includes(err.code)) };
   };
-  const first = idPhotos.length ? await identify() : { ident: null, identError: 'no plant photos to identify', retryable: false };
+  // Show the saved record, its codes and measurements immediately; the AI card fills in when Pl@ntNet answers.
+  const saved = draft.measurements.slice();
   stopCamera();
   document.body.classList.remove('camera-mode');
-  showResult(res, created, first.ident, first.identError, first.retryable ? identify : null);
+  showResult(res, created, null, null, null, saved, idPhotos.length > 0);
+  const first = idPhotos.length ? await identify() : { ident: null, identError: 'no plant photos to identify', retryable: false };
+  // only if the student is still looking at this result (not already recording the next plant)
+  if (document.querySelector('[data-test="ai-pending"]')) showResult(res, created, first.ident, first.identError, first.retryable ? identify : null, saved);
 }
 
 function candidateLine(c, i) {
@@ -549,7 +552,7 @@ function candidateLine(c, i) {
     h('div', {}, `Pl@ntNet confidence score: ${c.score.toFixed(2)}`));
 }
 
-function showResult(res, created, ident, identError = null, retry = null) {
+function showResult(res, created, ident, identError = null, retry = null, measurements = [], pending = false) {
   const lines = res.subject_kind === 'plant_occurrence'
     ? ['Plant sighting saved.', `Observation ${res.observation_code}`]
     : created
@@ -559,7 +562,12 @@ function showResult(res, created, ident, identError = null, retry = null) {
     h('h2', {}, 'Saved'),
     h('div', { class: 'card stack', 'data-test': 'result' }, lines.map((l) => h('div', {}, l)),
       res.flags?.length ? h('div', { class: 'muted' }, `Flags for review: ${res.flags.join(', ')}`) : null),
-    ident ? h('div', { class: 'card stack', 'data-test': 'ai-result' },
+    measurements.length ? h('div', { class: 'card stack', 'data-test': 'saved-measurements' }, h('strong', {}, 'Measurements saved'),
+      h('ul', { class: 'mlist' }, measurements.map(measurementLine)),
+      h('div', { class: 'muted' }, 'Measurements stay unvalidated until a reviewer checks them.')) : null,
+    pending ? h('div', { class: 'card stack', 'data-test': 'ai-pending' }, h('div', {}, h('span', { class: 'badge ai' }, 'AI suggestion'), ' Identifying with Pl@ntNet…'),
+      h('div', { class: 'muted' }, 'Your record is already saved. This usually takes a few seconds.'))
+    : ident ? h('div', { class: 'card stack', 'data-test': 'ai-result' },
       h('div', {}, h('span', { class: 'badge ai' }, ident.label), ' ', h('strong', { 'data-test': 'ai-status' }, 'Status: UNVERIFIED')),
       h('div', { class: 'muted' }, `Pl@ntNet answered using ${ident.basis_organs?.length ?? 'your'} photo${ident.basis_organs?.length === 1 ? '' : 's'} of this plant${ident.basis_organs?.length ? ` (${ident.basis_organs.join(', ')})` : ''}. A response is not an identification: it becomes one only when a reviewer confirms it.`),
       ident.candidates.length ? h('ol', { class: 'candidates' }, ident.candidates.map(candidateLine))
@@ -571,39 +579,104 @@ function showResult(res, created, ident, identError = null, retry = null) {
           retry ? h('button', { type: 'button', class: 'primary', 'data-test': 'ai-retry', onclick: async (e) => {
             e.target.disabled = true; e.target.textContent = 'Identifying…';
             const again = await retry();
-            showResult(res, created, again.ident, again.identError, again.retryable ? retry : null);
+            showResult(res, created, again.ident, again.identError, again.retryable ? retry : null, measurements);
           } }, 'Try identification again') : null),
     h('button', { type: 'button', class: 'primary', onclick: startRecord, style: 'margin-top:12px' }, 'Record another'));
 }
 
+const MEASURE_LABEL = { dbh: 'DBH', circumference: 'Circumference', total_height: 'Height', crown_diameter: 'Crown spread' };
+const METHOD_LABEL = { diameter_tape: 'diameter tape', tape_circumference: 'tape around trunk', phone_clinometer_tangent: 'phone tilt',
+  taped: 'tape/instrument', paced: 'paced', map_adjusted: 'map' };
+function measurementLine(m) {
+  const exp = m.method === 'phone_clinometer_tangent';
+  const unc = m.uncertainty ?? m.raw_inputs?.uncertainty_m;
+  return h('li', { class: exp ? 'experimental' : '' },
+    h('strong', {}, `${MEASURE_LABEL[m.variable] ?? m.variable} ${exp ? '≈ ' : ''}${Number(m.value)} ${m.unit ?? m.unit_of_measure}`),
+    unc ? ` ±${unc} ${m.unit ?? m.unit_of_measure}` : '',
+    m.variable === 'circumference' ? ` → DBH ${(Number(m.value) / Math.PI).toFixed(1)} cm` : '',
+    ` · ${METHOD_LABEL[m.method] ?? m.method}`,
+    h('span', { class: 'muted' }, exp ? ' · experimental estimate' : ' · standard method'),
+    m.flags?.length ? h('span', { class: 'warn' }, ` · check: ${m.flags.join(', ')}`) : null);
+}
+
 // ---------- Review (reviewer role) ----------
+const QUICK_REASONS = {
+  ok: ['Photos clearly show it', 'Checked in the field', 'Matches leaf, bark and form'],
+  no: ['Photos insufficient', 'Wrong plant in photos', 'Duplicate of an existing tree', 'Test record']
+};
+const ACTION_LABEL = {
+  confirm_new_tree: 'Confirm new tree', reject_observation: 'Reject record',
+  verify_discovery: 'Verify discovery', reject_discovery: 'Reject discovery',
+  accept_identification: 'Accept top suggestion', reject_identification: 'Reject AI suggestion'
+};
+const STEP_TITLE = { match: 'Is this a new tree?', identification: 'Which plant is it?', discovery: 'Count the discovery?' };
+
 async function showReview() {
   render(h('p', { class: 'muted loading' }, 'Loading review queue…'));
   const tasks = (await acall(() => api.reviewQueue(userId()))) ?? [];
-  const actionsFor = (t) => ({
-    match: t.reason === 'Confirm new tree' ? ['confirm_new_tree', 'reject_observation'] : ['reject_observation'],
-    discovery: ['verify_discovery', 'reject_discovery'],
-    identification: ['accept_identification', 'reject_identification']
-  })[t.task_type] ?? [];
+  // One card per observation, newest first; its tasks shown as numbered steps.
+  const groups = new Map();
+  for (const t of tasks) {
+    const k = t.observation_code ?? t.id;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  }
+  const all = [...groups.values()].map((ts) => ts.sort((a, b) => (a.step ?? 9) - (b.step ?? 9)));
+  const real = all.filter((ts) => !ts[0].test_record);
+  const tests = all.filter((ts) => ts[0].test_record);
+  const act = async (t, req, why) => {
+    req.rationale = why.value.trim();
+    if (req.rationale.length < 3) { why.focus(); return toast('Pick or type a reason first'); }
+    const r = await acall(() => api.reviewAction(userId(), req));
+    if (r) { toast(`Done${r.points_awarded?.length ? ` · +${r.points_awarded[0].amount} XP to ${r.points_awarded[0].handle}` : ''}`); showReview(); }
+  };
+  const card = (ts) => {
+    const o = ts[0];
+    const own = ts.every((t) => t.own_submission);
+    const why = h('textarea', { rows: 2, placeholder: 'Reason (required): tap a chip or type', 'aria-label': 'Reason for decision' });
+    const chips = (list) => h('div', { class: 'seg' }, list.map((r) => h('button', { type: 'button', class: 'chip', onclick: () => { why.value = r; } }, r)));
+    const photos = (o.photos?.length ? o.photos : (o.photo_keys ?? []).map((key) => ({ key }))).map((p, i) => ({ ...p, url: o.photo_urls?.[i] }));
+    const when = o.submitted_at ? new Date(o.submitted_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    return h('div', { class: 'card stack review-card', 'data-obs': o.observation_code ?? '' },
+      h('div', {}, h('strong', {}, o.tree_code ?? (o.subject_kind === 'plant_occurrence' ? 'Plant sighting' : 'Tree')), ` · ${o.observation_code ?? ''}`,
+        o.test_record ? h('span', { class: 'badge estimate' }, ' automated test ') : null),
+      h('div', { class: 'muted' }, `by ${o.submitter ?? '?'}${when ? ` · ${when}` : ''}`),
+      photos.length ? h('div', { class: 'thumbs review-photos' }, photos.map((p) => p.url
+        ? h('a', { href: p.url, target: '_blank', rel: 'noopener', class: 'thumb', 'aria-label': `Open ${label(p.organ ?? 'photo')} photo full size` },
+            h('img', { src: p.url, alt: '' }), p.organ ? h('span', { class: 'thumb-label' }, label(p.organ)) : null)
+        : h('span', { class: 'thumb missing' }, 'no image'))) : h('div', { class: 'muted' }, 'No photos'),
+      o.measurements?.length ? h('ul', { class: 'mlist' }, o.measurements.map(measurementLine)) : null,
+      own ? h('div', { class: 'muted' }, 'Your own submission: another reviewer must decide.') : null,
+      why, chips(QUICK_REASONS.ok), chips(QUICK_REASONS.no),
+      ts.map((t, i) => h('div', { class: 'step stack', 'data-task': t.task_type },
+        h('div', {}, h('strong', {}, `${i + 1}. ${STEP_TITLE[t.task_type] ?? t.reason}`)),
+        t.task_type === 'identification' && t.ai_candidates ? h('div', { class: 'stack' },
+          h('div', { class: 'muted' }, `${t.ai_service === 'plantnet' ? 'Pl@ntNet' : t.ai_service ?? 'AI'} suggestions (unverified${t.ai_model_version ? `, ${t.ai_model_version}` : ''}):`),
+          t.ai_candidates.length ? h('ol', { class: 'candidates' }, t.ai_candidates.map((c) => h('li', { class: 'candidate' },
+            h('div', {}, h('i', {}, c.scientific_name), c.rank === 'genus' ? ' (genus)' : '', ` · score ${Number(c.score).toFixed(2)}`, c.common_names?.[0] ? h('span', { class: 'muted' }, ` · ${c.common_names[0]}`) : null),
+            h('button', { type: 'button', disabled: t.own_submission, 'data-test': 'choose-candidate',
+              onclick: () => act(t, { action: 'set_identification', review_task_id: t.id, taxon: { scientific_name: c.scientific_name, rank: c.rank } }, why) }, 'Choose this')))) : h('div', {}, 'No candidates returned.'),
+          (() => {
+            const name = h('input', { type: 'text', placeholder: 'Or type a name (e.g. Magnolia grandiflora)', autocapitalize: 'off', spellcheck: 'false', 'aria-label': 'Scientific name' });
+            const rank = h('select', { 'aria-label': 'Rank' }, ['species', 'genus', 'family'].map((r) => h('option', { value: r }, r)));
+            return h('div', { class: 'row' }, name, rank, h('button', { type: 'button', disabled: t.own_submission, onclick: () => {
+              if (name.value.trim().length < 2) return toast('Type a scientific name');
+              act(t, { action: 'set_identification', review_task_id: t.id, taxon: { scientific_name: name.value.trim(), rank: rank.value } }, why);
+            } }, 'Use typed name'));
+          })()) : null,
+        h('div', { class: 'row' }, ({
+          match: t.reason === 'Confirm new tree' ? ['confirm_new_tree', 'reject_observation'] : ['reject_observation'],
+          discovery: ['verify_discovery', 'reject_discovery'],
+          identification: ['reject_identification']
+        }[t.task_type] ?? []).map((a) => h('button', { type: 'button', class: a.startsWith('reject') ? 'danger' : 'primary', disabled: t.own_submission,
+          onclick: () => act(t, { action: a, review_task_id: t.id, ...(a.endsWith('_identification') ? { identification_id: t.target_id } : {}) }, why) }, ACTION_LABEL[a] ?? a.replace(/_/g, ' '))))
+      )));
+  };
   render(
-    h('h2', {}, `Review queue (${tasks.length})`),
-    h('p', { class: 'muted' }, 'Switch "Acting as" to reviewer_1. Every decision needs a reason and is logged.'),
-    tasks.map((t) => {
-      const why = h('textarea', { rows: 2, placeholder: 'Reason (required)', 'aria-label': 'Reason' });
-      return h('div', { class: 'card stack', 'data-task': t.task_type },
-        h('div', {}, h('strong', {}, t.task_type), ' · ', t.reason, t.tree_code ? ` · ${t.tree_code}` : '', t.observation_code ? ` · ${t.observation_code}` : ''),
-        why,
-        t.photo_urls?.length ? h('div', { class: 'thumbs' }, t.photo_urls.slice(0, 4).map((u) => h('img', { src: u, alt: 'Submitted photo' }))) : null,
-        t.ai_candidates ? h('div', { class: 'muted' }, 'AI suggestion: ', h('i', {}, t.ai_candidates[0]?.scientific_name ?? '—')) : null,
-        t.own_submission ? h('div', { class: 'muted' }, 'Your own submission: another reviewer must decide.') : null,
-        h('div', { class: 'row' }, actionsFor(t).map((a) => h('button', { type: 'button', disabled: t.own_submission, onclick: async () => {
-          const req = { action: a, review_task_id: t.id, rationale: why.value.trim() };
-          if (a.endsWith('_identification')) req.identification_id = t.target_id;
-          if (req.rationale.length < 3) return toast('Add a reason first');
-          const r = await acall(() => api.reviewAction(userId(), req));
-          if (r) { toast(`Done${r.points_awarded ? ` · +${r.points_awarded[0].amount} XP to ${r.points_awarded[0].handle}` : ''}`); showReview(); }
-        } }, a.replace(/_/g, ' ')))));
-    }));
+    h('h2', {}, `Review queue (${real.length} record${real.length === 1 ? '' : 's'})`),
+    h('p', { class: 'muted' }, 'Newest first. Every decision needs a reason and is logged. Tap a photo to see it full size.'),
+    real.length ? real.map(card) : h('p', {}, 'Nothing waiting for review.'),
+    tests.length ? h('details', { class: 'card' }, h('summary', {}, `Automated test records (${tests.length})`), tests.map(card)) : null);
 }
 
 // ---------- Ranks ----------

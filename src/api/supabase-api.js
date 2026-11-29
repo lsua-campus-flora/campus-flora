@@ -79,7 +79,7 @@ export function createSupabaseApi(client) {
     async reviewQueue() {
       const tasks = await rpc('review_queue');
       const urls = await signed(tasks.flatMap((t) => t.photo_keys ?? []));
-      tasks.forEach((t) => { t.photo_urls = (t.photo_keys ?? []).map((k) => urls.get(k)).filter(Boolean); });
+      tasks.forEach((t) => { t.photo_urls = (t.photo_keys ?? []).map((k) => urls.get(k) ?? null); });
       return tasks;
     }
   };
