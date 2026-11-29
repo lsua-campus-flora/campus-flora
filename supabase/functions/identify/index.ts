@@ -58,8 +58,15 @@ Deno.serve(async (req) => {
   }
   const pnUrl = `https://my-api.plantnet.org/v2/identify/${encodeURIComponent(PROJECT)}?include-related-images=false&no-reject=false&nb-results=10&lang=en&api-key=${encodeURIComponent(PLANTNET)}`;
   let pn: Response;
-  try { pn = await fetch(pnUrl, { method: 'POST', body: form, signal: AbortSignal.timeout(25000) }); }
-  catch { return fail(origin, 504, 'service_unavailable', 'Pl@ntNet did not answer; try again later'); }
+  const t0 = Date.now();
+  const bytes = target.photos.length;
+  try { pn = await fetch(pnUrl, { method: 'POST', body: form, signal: AbortSignal.timeout(45000) }); }
+  catch (e) {
+    const why = `${(e as Error)?.name ?? 'Error'}: ${String((e as Error)?.message ?? e).replaceAll(PLANTNET, '***').slice(0, 160)}`;
+    console.error(`plantnet fetch failed after ${Date.now() - t0} ms, ${bytes} photos: ${why}`);
+    return fail(origin, 504, 'service_unavailable', `Pl@ntNet did not answer (${why}); try again later`);
+  }
+  console.log(`plantnet ${pn.status} in ${Date.now() - t0} ms, ${bytes} photos`);
   if (pn.status === 429) return fail(origin, 429, 'quota_exceeded', 'Pl@ntNet daily quota reached; a reviewer will identify it');
   let body: Record<string, unknown> = {};
   if (pn.status === 404) body = { results: [] }; // "Species not found": record an empty suggestion

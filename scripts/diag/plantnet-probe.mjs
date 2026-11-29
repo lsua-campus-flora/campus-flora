@@ -21,3 +21,13 @@ const t0 = Date.now();
 const res = await fetch(`https://my-api.plantnet.org/v2/identify/all?include-related-images=false&nb-results=5&lang=en&api-key=${encodeURIComponent(PLANTNET_API_KEY)}`, { method: 'POST', body: form, signal: AbortSignal.timeout(90000) }).catch((e) => ({ status: 'ERR ' + e.name + ' ' + e.message }));
 console.log(`Pl@ntNet status ${res.status} after ${Date.now() - t0} ms`);
 if (res.json) { const b = await res.json().catch(() => ({})); console.log(JSON.stringify({ version: b.version, remaining: b.remainingIdentificationRequests, top: (b.results ?? []).slice(0, 3).map((r) => [r.species?.scientificNameWithoutAuthor, r.score]), msg: b.message })); }
+
+// Optional: retry the real path (Edge Function) as the observation's owner.
+if (process.env.RETRY_AS_EMAIL && process.env.TEST_USER_PASSWORD && process.env.OBSERVATION_ID) {
+  const user = createClient(SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
+  const { error: sErr } = await user.auth.signInWithPassword({ email: process.env.RETRY_AS_EMAIL, password: process.env.TEST_USER_PASSWORD });
+  if (sErr) throw sErr;
+  const t1 = Date.now();
+  const { data, error } = await user.functions.invoke('identify', { body: { observation_id: process.env.OBSERVATION_ID } });
+  console.log(`identify via Edge Function after ${Date.now() - t1} ms:`, error ? JSON.stringify(await error.context?.json?.().catch(() => String(error))) : JSON.stringify({ status: data.status, version: data.ai_model_version, top: data.candidates.slice(0, 3).map((c) => [c.scientific_name, c.rank, c.score]) }));
+}

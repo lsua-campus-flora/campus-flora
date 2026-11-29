@@ -1,6 +1,11 @@
 name: dev-diag-plantnet
 # Manual diagnostic: photo sizes of the last 24 h and a timed direct Pl@ntNet call (no writes).
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      retry_observation_code:
+        description: Optional LSUA-O code to retry identification through the Edge Function (as its owner, test accounts only)
+        required: false
 permissions:
   contents: read
 jobs:
@@ -13,6 +18,7 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       PLANTNET_API_KEY: ${{ secrets.PLANTNET_API_KEY }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,4 +33,14 @@ jobs:
                    (select count(*) from science.identification i where i.observation_id=o.id and i.source_type='ai_service') as ai_records
               from science.observation o join science.photo p on p.observation_id=o.id
              where o.server_received_at > now() - interval '24 hours' order by o.server_received_at desc, p.created_at) x" > rows.json
+      - name: Owner of the observation to retry (synthetic test accounts only)
+        if: ${{ github.event.inputs.retry_observation_code != '' }}
+        env:
+          CODE: ${{ github.event.inputs.retry_observation_code }}
+        run: |
+          [[ "$CODE" =~ ^LSUA-O-[0-9]{6}$ ]] || { echo "bad code"; exit 1; }
+          read -r oid email < <(psql "$DATABASE_URL" -At -F' ' -v ON_ERROR_STOP=1 -c "select o.id, u.email from science.observation o join science.app_user a on a.id=o.observer_id join auth.users u on u.id::text=a.auth_subject where o.observation_code='$CODE'")
+          [[ "$email" == *@campus-flora.test ]] || { echo "not a synthetic account"; exit 1; }
+          echo "OBSERVATION_ID=$oid" >> "$GITHUB_ENV"; echo "RETRY_AS_EMAIL=$email" >> "$GITHUB_ENV"
+          echo "SUPABASE_PUBLISHABLE_KEY=$(node -p "require('./web/config.json').supabaseAnonKey")" >> "$GITHUB_ENV"
       - run: node scripts/diag/plantnet-probe.mjs rows.json
