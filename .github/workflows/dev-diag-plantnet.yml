@@ -19,4 +19,12 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - run: node scripts/diag/plantnet-probe.mjs
+      - name: Recent photos (psql)
+        run: |
+          psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "select coalesce(json_agg(x), '[]') from (
+            select o.observation_code, o.subject_kind, o.created_at, p.object_key, p.organ, p.mime_type,
+                   coalesce((select (metadata->>'size')::bigint from storage.objects s where s.bucket_id='photos' and s.name=p.object_key),0) as bytes,
+                   (select count(*) from science.identification i where i.observation_id=o.id and i.source_type='ai_service') as ai_records
+              from science.observation o join science.photo p on p.observation_id=o.id
+             where o.created_at > now() - interval '24 hours' order by o.created_at desc, p.created_at) x" > rows.json
+      - run: node scripts/diag/plantnet-probe.mjs rows.json

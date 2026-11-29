@@ -1,17 +1,11 @@
 // Diagnose identification for the latest observation(s): photo sizes and a timed direct
 // Pl@ntNet call with the same photos. Server-side only (service key + Pl@ntNet key).
-import pg from 'pg';
+import { readFileSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
-const { DATABASE_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PLANTNET_API_KEY } = process.env;
-const db = new pg.Client({ connectionString: DATABASE_URL }); await db.connect();
-const { rows } = await db.query(`
-  select o.observation_code, o.subject_kind, o.created_at, p.id, p.object_key, p.organ, p.mime_type,
-         (select coalesce((metadata->>'size')::bigint,0) from storage.objects s where s.bucket_id='photos' and s.name=p.object_key) as bytes,
-         (select count(*) from science.identification i where i.observation_id=o.id and i.source_type='ai_service') as ai_records
-    from science.observation o join science.photo p on p.observation_id=o.id
-   where o.created_at > now() - interval '24 hours' order by o.created_at desc, p.created_at`);
-for (const r of rows) console.log(`${r.observation_code} ${r.subject_kind} ${r.created_at.toISOString()} ${r.organ} ${r.mime_type} ${(r.bytes/1e6).toFixed(2)} MB ai_records=${r.ai_records}`);
-await db.end();
+const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, PLANTNET_API_KEY } = process.env;
+// rows come from psql (node-pg cannot parse this project's pooler connection string)
+const rows = JSON.parse(readFileSync(process.argv[2], 'utf8') || '[]') ?? [];
+for (const r of rows) console.log(`${r.observation_code} ${r.subject_kind} ${r.created_at} ${r.organ} ${r.mime_type} ${(r.bytes / 1e6).toFixed(2)} MB ai_records=${r.ai_records}`);
 const latest = rows.filter((r) => r.observation_code === rows[0]?.observation_code);
 if (!latest.length) process.exit(0);
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } }).storage.from('photos');
