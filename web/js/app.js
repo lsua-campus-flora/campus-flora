@@ -528,13 +528,18 @@ async function submit() {
   const ORGAN_PRIORITY = ['leaf', 'flower', 'fruit', 'bark', 'trunk_at_1_37m', 'whole_tree', 'whole_plant', 'crown'];
   const idPhotos = base.photos.filter((p) => ORGAN_PRIORITY.includes(p.organ))
     .sort((a, b) => ORGAN_PRIORITY.indexOf(a.organ) - ORGAN_PRIORITY.indexOf(b.organ)).slice(0, 5);
-  const ident = !idPhotos.length ? null : await Promise.resolve().then(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: idPhotos.map((p) => p.upload_id) }, mockPlantNetAdapter))
-    .catch((e) => { identError = e instanceof ApiError ? e.message : 'Identification service unavailable'; return null; });
+  const identify = async () => {
+    let err = null;
+    const r = await Promise.resolve().then(() => api.requestIdentification(userId(), { observation_id: res.observation_id, photo_upload_ids: idPhotos.map((p) => p.upload_id) }, mockPlantNetAdapter))
+      .catch((e) => { err = e; return null; });
+    if (r) r.basis_organs = idPhotos.map((p) => label(p.organ).toLowerCase());
+    return { ident: r, identError: err ? (err instanceof ApiError ? err.message : 'Identification service unavailable') : null,
+             retryable: !!err && !(err instanceof ApiError && ['rate_limited', 'not_found', 'invalid_input', 'forbidden'].includes(err.code)) };
+  };
+  const first = idPhotos.length ? await identify() : { ident: null, identError: 'no plant photos to identify', retryable: false };
   stopCamera();
   document.body.classList.remove('camera-mode');
-  if (!idPhotos.length) identError = 'no plant photos to identify';
-  if (ident) ident.basis_organs = idPhotos.map((p) => label(p.organ).toLowerCase());
-  showResult(res, created, ident, identError);
+  showResult(res, created, first.ident, first.identError, first.retryable ? identify : null);
 }
 
 function candidateLine(c, i) {
@@ -544,7 +549,7 @@ function candidateLine(c, i) {
     h('div', {}, `Pl@ntNet confidence score: ${c.score.toFixed(2)}`));
 }
 
-function showResult(res, created, ident, identError = null) {
+function showResult(res, created, ident, identError = null, retry = null) {
   const lines = res.subject_kind === 'plant_occurrence'
     ? ['Plant sighting saved.', `Observation ${res.observation_code}`]
     : created
@@ -562,7 +567,12 @@ function showResult(res, created, ident, identError = null) {
       ident.candidates.length && ident.candidates[0].score < 0.3 ? h('div', { class: 'muted' }, 'Low scores: the suggestion is uncertain.') : null,
       h('div', { class: 'muted' }, 'Scores are Pl@ntNet\'s own ranking (0–1), not the probability that a name is correct.'),
       h('div', { class: 'muted' }, ident.attribution))
-      : h('div', { class: 'card stack', 'data-test': 'ai-result' }, h('div', {}, `No AI suggestion: ${identError ?? 'service unavailable'}. Your record is saved and a reviewer will identify it.`)),
+      : h('div', { class: 'card stack', 'data-test': 'ai-result' }, h('div', {}, `No AI suggestion: ${identError ?? 'service unavailable'}. Your record is saved and a reviewer will identify it.`),
+          retry ? h('button', { type: 'button', class: 'primary', 'data-test': 'ai-retry', onclick: async (e) => {
+            e.target.disabled = true; e.target.textContent = 'Identifying…';
+            const again = await retry();
+            showResult(res, created, again.ident, again.identError, again.retryable ? retry : null);
+          } }, 'Try identification again') : null),
     h('button', { type: 'button', class: 'primary', onclick: startRecord, style: 'margin-top:12px' }, 'Record another'));
 }
 
